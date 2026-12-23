@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#17332c">
+<title>Ponad chmurami</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@600;700&family=Sofia+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside>
+ <div id="answer">
+  <div class="row">
+   <select id="region" aria-label="Pasmo górskie"></select>
+   <button class="btn" id="gpxbtn" title="W mapy.com wyeksportuj zaplanowaną trasę jako GPX">Wczytaj GPX</button>
+   <input type="file" id="gpx" accept=".gpx" hidden>
+  </div>
+  <h1 id="head">Ponad chmurami</h1>
+  <p id="sub"></p>
+  <div id="jumps"></div>
+ </div>
+ <div id="panel">
+  <div class="tabs" role="tablist" aria-label="Widok szczytów">
+   <button role="tab" id="tab-alt" aria-controls="alt" aria-selected="true">Wysokości</button>
+   <button role="tab" id="tab-rank" aria-controls="list" aria-selected="false">Ranking</button>
+  </div>
+  <div id="alt" role="tabpanel" aria-labelledby="tab-alt"><canvas id="altcv"></canvas><div id="altl"></div></div>
+  <ol id="list" role="tabpanel" aria-labelledby="tab-rank" hidden></ol>
+  <div class="legend"><span>w chmurach</span><i class="ramp"></i><span>w słońcu</span><span class="sea"><i class="sw"></i>nad morzem chmur</span></div>
+ </div>
+ <div id="models">
+  <div id="mbox" hidden>
+   <div class="mhead"><h2>Modele pogody</h2><button class="x" id="mclose" aria-label="Zamknij informacje o modelach">×</button></div>
+   <p>Szansa na słońce to średnia z zaznaczonych modeli.</p>
+   <ul id="mlist"></ul>
+   <div id="mkeys"></div>
+  </div>
+  <button id="mbtn" aria-expanded="false" aria-controls="mbox"><span id="mdots"></span><span id="mtext"><b>Modele pogody</b><small>Sprawdzam…</small></span></button>
+  <button class="btn" id="mrefresh"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 2.8v3.4h-3.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Odśwież</button>
+ </div>
+</aside>
+<main>
+ <div id="time"><div id="days"></div><div id="hours"></div></div>
+ <div id="mapwrap"><div id="map"></div><div id="status" role="status" hidden></div></div>
+ <section id="drawer" aria-label="Przekrój przez chmury" hidden>
+  <div class="dh"><h2 id="dt"></h2><span id="db"></span><span class="links" id="dl"></span></div>
+  <dl id="df"></dl>
+  <canvas id="cv"></canvas>
+ </section>
+</main>
+<div id="tip" hidden></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="peaks.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

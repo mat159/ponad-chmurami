@@ -1,0 +1,70 @@
+# Plik przetwarzany przez envsubst przy starcie kontenera.
+proxy_cache_path /tmp/forecast levels=1:2 keys_zone=forecast:10m max_size=300m inactive=6h use_temp_path=off;
+
+map "${OPEN_METEO_API_KEY}" $om_host { "" api.open-meteo.com; default customer-api.open-meteo.com; }
+map "${OPEN_METEO_API_KEY}" $om_key { "" ""; default "&apikey=${OPEN_METEO_API_KEY}"; }
+map "${OPEN_METEO_API_KEY}" $om_has { "" false; default true; }
+
+server {
+  listen 8080;
+  root /usr/share/nginx/html;
+  server_tokens off;
+  resolver ${NGINX_LOCAL_RESOLVERS} valid=300s ipv6=off;
+  gzip on;
+  gzip_types application/javascript application/json text/css image/svg+xml;
+  gzip_proxied any;
+
+  location / {
+    add_header Cache-Control "no-cache";
+    add_header X-Content-Type-Options nosniff;
+    add_header Referrer-Policy strict-origin-when-cross-origin;
+    try_files $uri $uri/ =404;
+  }
+  location = /healthz { access_log off; default_type text/plain; return 200 "ok\n"; }
+
+  # Klucz mapy.com trafia do przeglądarki, dlatego ogranicz go do swojej domeny w panelu mapy.com.
+  location = /config.json {
+    default_type application/json;
+    add_header Cache-Control "no-store";
+    return 200 '{"mapyKey":"${MAPY_API_KEY}","openMeteoKey":$om_has}';
+  }
+
+  location = /api/forecast {
+    limit_except GET { deny all; }
+    proxy_pass https://$om_host/v1/forecast?$args$om_key;
+    proxy_ssl_server_name on;
+    proxy_ssl_name $om_host;
+    proxy_set_header Host $om_host;
+    proxy_set_header Accept-Encoding "";
+    proxy_set_header Cookie "";
+    proxy_set_header Referer "";
+    proxy_cache forecast;
+    proxy_cache_key $args;
+    proxy_cache_valid 200 30m;
+    proxy_cache_lock on;
+    proxy_cache_bypass $http_x_refresh;
+    proxy_cache_use_stale error timeout updating http_429 http_500 http_502 http_503 http_504;
+    proxy_ignore_headers Cache-Control Expires Set-Cookie;
+    proxy_hide_header Set-Cookie;
+    proxy_buffers 16 64k;
+    proxy_busy_buffers_size 128k;
+    proxy_buffer_size 64k;
+    proxy_read_timeout 40s;
+    add_header Cache-Control "no-store" always;
+    add_header X-Data-Date $upstream_http_date always;
+    add_header X-Cache $upstream_cache_status always;
+  }
+
+  location ~ ^/api/meta/(dwd_icon_eu_native|ukmo_global_deterministic_10km|meteofrance_arpege_europe|ncep_gfs025)$ {
+    proxy_pass https://api.open-meteo.com/data/$1/static/meta.json;
+    proxy_ssl_server_name on;
+    proxy_ssl_name api.open-meteo.com;
+    proxy_set_header Host api.open-meteo.com;
+    proxy_set_header Cookie "";
+    proxy_set_header Referer "";
+    proxy_cache forecast;
+    proxy_cache_key meta-$1;
+    proxy_cache_valid 200 5m;
+    proxy_ignore_headers Cache-Control Expires;
+  }
+}
