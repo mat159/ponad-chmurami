@@ -3,7 +3,8 @@ services:
     image: ghcr.io/mat159/ponad-chmurami:latest
     container_name: ponad-chmurami
     ports:
-      - "8080:8080"
+      # Port na hoście ustawia zmienna APP_PORT, domyślnie 8080.
+      - "${APP_PORT:-8080}:8080"
     environment:
       # Oba klucze są opcjonalne, aplikacja działa bez nich.
       MAPY_API_KEY: ${MAPY_API_KEY:-}

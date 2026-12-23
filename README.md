@@ -14,7 +14,7 @@ Mapa, która pokazuje, gdzie w górach szczyty wystają ponad chmury i jest szan
 docker compose up -d
 ```
 
-Aplikacja działa na `http://localhost:8080`. Obraz jest budowany dla `amd64` i `arm64`. Żeby zbudować go lokalnie:
+Aplikacja działa na `http://localhost:8080`. Inny port ustawisz zmienną `APP_PORT`, w pliku `.env` (wzór: `.env.example`) albo w zmiennych stacku. Obraz jest budowany dla `amd64` i `arm64`. Żeby zbudować go lokalnie:
 
 ```sh
 docker build -t ponad-chmurami .
