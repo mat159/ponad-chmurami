@@ -19,6 +19,7 @@
    <button class="btn" id="gpxbtn" title="W mapy.com wyeksportuj zaplanowaną trasę jako GPX">Wczytaj GPX</button>
    <input type="file" id="gpx" accept=".gpx" hidden>
   </div>
+  <div class="row two"><button class="btn" id="cbtn">Gdzie jechać?</button><button class="btn" data-settings>Ustawienia</button></div>
   <h1 id="head">Ponad chmurami</h1>
   <p id="sub"></p>
   <div id="jumps"></div>
@@ -30,12 +31,13 @@
   </div>
   <div id="alt" role="tabpanel" aria-labelledby="tab-alt"><canvas id="altcv"></canvas><div id="altl"></div></div>
   <ol id="list" role="tabpanel" aria-labelledby="tab-rank" hidden></ol>
-  <div class="legend"><span>w chmurach</span><i class="ramp"></i><span>w słońcu</span><span class="sea"><i class="sw"></i>nad morzem chmur</span></div>
+  <div class="legend" id="legend"></div>
+  <p id="note" hidden>Ocena według Twoich limitów. <button class="lnk" data-settings>Zmień limity</button><br>Nie obejmuje burz, porywów, lawin ani stanu szlaków. Lawiny: <a href="https://lawiny.topr.pl/" target="_blank" rel="noopener">TOPR</a>, <a href="https://lawiny.gopr.pl/" target="_blank" rel="noopener">GOPR</a>, <a href="https://www.laviny.sk/" target="_blank" rel="noopener">Słowacja</a>.</p>
  </div>
  <div id="models">
   <div id="mbox" hidden>
    <div class="mhead"><h2>Modele pogody</h2><button class="x" id="mclose" aria-label="Zamknij informacje o modelach">×</button></div>
-   <p>Szansa na słońce to średnia z zaznaczonych modeli. ECMWF liczy się w połowie, bo podaje mało poziomów wysokości.</p>
+   <p>Każda wartość to średnia z zaznaczonych modeli. W szansie na słońce ECMWF liczy się w połowie, bo podaje mało poziomów wysokości.</p>
    <ul id="mlist"></ul>
    <div id="mkeys"></div>
   </div>
@@ -44,7 +46,7 @@
  </div>
 </aside>
 <main>
- <div id="time"><div id="days"></div><div id="sky"></div><div id="skybar" aria-hidden="true"></div><div id="hours"></div></div>
+ <div id="time"><div id="layers" role="group" aria-label="Warstwa pogody"></div><div id="days"></div><div id="sky"></div><div id="skybar" aria-hidden="true"></div><div id="hours"></div></div>
  <div id="mapwrap"><div id="map"></div><div id="status" role="status" hidden></div></div>
  <section id="drawer" aria-label="Przekrój przez chmury" hidden>
   <div class="dh"><h2 id="dt"></h2><span id="db"></span><span class="links" id="dl"></span></div>
@@ -52,10 +54,30 @@
   <canvas id="cv"></canvas>
  </section>
 </main>
+<dialog id="settings" aria-labelledby="s-title"><form id="s-form">
+ <h2 id="s-title">Ustawienia</h2>
+ <h3>Po otwarciu aplikacji</h3>
+ <label class="f"><span>Pasmo</span><select id="s-region"></select></label>
+ <label class="f"><span>Warstwa</span><select id="s-layer"></select></label>
+ <h3>Limity w ocenie ogólnej</h3>
+ <label class="f"><span>Najsilniejszy wiatr</span><output id="o-wind"></output><input type="range" id="s-wind" min="20" max="100" step="5"></label>
+ <label class="f"><span>Najniższa odczuwalna</span><output id="o-chill"></output><input type="range" id="s-chill" min="-35" max="5" step="1"></label>
+ <label class="f"><span>Największe opady</span><output id="o-rain"></output><input type="range" id="s-rain" min="0.1" max="5" step="0.1"></label>
+ <label class="f"><span>Najmniejsza szansa na słońce</span><output id="o-sun"></output><input type="range" id="s-sun" min="0" max="90" step="10"></label>
+ <p>Za mało słońca obniża ocenę najwyżej do „na granicy”. Ustawienia zapisują się w tej przeglądarce.</p>
+ <div class="row acts"><button type="button" class="btn" id="s-reset">Przywróć domyślne</button><button type="button" class="btn" id="s-cancel">Anuluj</button><button class="btn main">Zapisz</button></div>
+</form></dialog>
+<dialog id="compare" aria-labelledby="c-title">
+ <div class="mhead"><h2 id="c-title">Gdzie jechać</h2><button class="x" id="cclose" aria-label="Zamknij porównanie pasm">×</button></div>
+ <p id="chead" role="status"></p>
+ <div class="cscroll"><table id="ctable"></table></div>
+ <div class="cfoot"><p><span id="climits"></span> Ocena dotyczy szczytu odniesienia i godzin dziennych. Nie obejmuje burz, porywów, lawin ani stanu szlaków.</p><button class="btn" data-settings>Zmień limity</button><button class="btn" id="crefresh">Odśwież</button></div>
+</dialog>
 <div id="tip" hidden></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="peaks.js"></script>
 <script src="sky.js"></script>
+<script src="layers.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

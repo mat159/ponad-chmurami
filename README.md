@@ -1,10 +1,13 @@
 # Ponad chmurami
 
-Mapa, która pokazuje, gdzie w górach szczyty wystają ponad chmury i jest szansa na słońce. Obejmuje góry Polski, Czech i Słowacji, prognoza sięga 5 dni.
+Mapa, która pokazuje, gdzie w górach szczyty wystają ponad chmury i jest szansa na słońce, a do tego temperaturę, wiatr i opady na wysokości szczytów. Obejmuje góry Polski, Czech i Słowacji, prognoza sięga 5 dni.
 
 - **Odpowiedź od razu:** od jakiej wysokości ma być słońce i kiedy trafi się morze chmur.
 - **Mapa:** szansa na słońce policzona dla wysokości terenu, z obrazem satelitarnym do porównania.
 - **Słupek wysokości i ranking:** które szczyty są nad warstwą chmur, a które w niej.
+- **Warstwy:** Słońce, Temperatura, Wiatr, Opady i Ogółem. Przełącznik zmienia naraz mapę, dni, godziny, ranking i przekrój.
+- **Ogółem:** każda godzina i szczyt ocenione według Twoich limitów, z podanym powodem.
+- **Gdzie jechać:** porównanie 12 pasm na 5 dni.
 - **Przekrój:** chmury, inwersja, temperatura i wiatr dla dowolnego miejsca.
 - **Wschody i zachody:** godziny, moment zniknięcia Słońca za górami w wybranym miejscu i szansa na kolorowe niebo.
 - **Trasa GPX:** eksport z mapy.com pokazany według godziny dojścia do każdego odcinka. Plik nie opuszcza przeglądarki.
@@ -37,15 +40,31 @@ Klucz mapy.com jest widoczny w przeglądarce, bo regulamin nie pozwala przechowy
 
 Aplikacja nie ma własnego logowania. Jeśli wystawiasz ją do internetu, zabezpiecz ją na reverse proxy: każdy, kto ma dostęp, zużywa Twój limit zapytań.
 
+## Ustawienia
+
+Przycisk **Ustawienia** wybiera pasmo i warstwę po otwarciu (na początku: Karkonosze i okolice, Słońce) oraz limity oceny ogólnej. Zamiast pasma można zapisać obecny widok mapy. Ustawienia zostają w przeglądarce, więc na telefonie i komputerze ustawia się je osobno.
+
 ## Limity i odświeżanie
 
 Darmowe Open-Meteo pozwala na 600 zapytań na minutę, 5000 na godzinę i 10 000 na dobę z jednego adresu IP, do użytku niekomercyjnego. Zapytanie o wiele zmiennych liczy się jak kilka. Kontener trzyma odpowiedzi przez 30 minut, a przycisk **Odśwież** tę pamięć omija.
+
+Otwarcie pasma to ok. 180 zapytań, temperatura, wiatr i opady (pobierane dopiero po wybraniu jednej z tych warstw) ok. 110, a porównanie pasm ok. 230. Przy szybkim przeglądaniu kilku pasm można trafić na limit minutowy. Aplikacja ponawia wtedy pobieranie sama po minucie.
 
 ## Skąd się bierze procent
 
 Dla każdego modelu (ICON-EU, UKMO Global, ARPEGE Europe, GFS, GEM, ECMWF) aplikacja odczytuje zachmurzenie na kolejnych wysokościach, dopasowuje je do zachmurzenia niskiego i średniego podawanego przez model, a potem sprawdza, ile chmur jest nad danym punktem. Wynik to średnia z włączonych modeli. ECMWF ma połowę wagi, bo jego dane w Open-Meteo mają mało poziomów wysokości.
 
 To oszacowanie, a nie sprawdzone statystycznie prawdopodobieństwo. Granica chmur może się przesunąć o 200–300 m, a cienkie mgły w dolinach modele czasem pomijają. Przed wyjściem sprawdź kamery i ostrzeżenia.
+
+## Temperatura, wiatr, opady i ocena ogólna
+
+- **Temperatura i wiatr** pochodzą z poziomów ciśnienia (925, 850 i 700 hPa) sześciu modeli i są przeliczone na wysokość terenu. Przy dnie doliny wiatr przechodzi w prognozę z 10 m. Odczuwalna to standardowy wzór na ochłodzenie wiatrem.
+- **Porywów nie ma**, bo modele różnią się w nich kilkukrotnie. Na graniach i przełęczach może wiać mocniej.
+- **Opady** modele liczą dla pól 7–25 km, więc sąsiednie szczyty mają podobne wartości. Podział na śnieg i deszcz wynika z temperatury na danej wysokości.
+- **Ocena:** „poza limitem”, gdy średnia przekracza limit wiatru, odczuwalnej albo opadów. „Na granicy”, gdy jest go blisko (ponad 80% limitu wiatru, 3°C od limitu odczuwalnej, połowa limitu opadów lub szansa od 50%), gdy co najmniej dwa modele przekraczają limit wiatru albo gdy słońca jest mniej, niż chcesz.
+- **Gdzie jechać** ocenia jeden szczyt odniesienia w paśmie i tylko godziny dzienne.
+
+Ocena nie obejmuje burz, porywów, lawin ani stanu szlaków. Komunikaty lawinowe: [TOPR](https://lawiny.topr.pl/), [GOPR](https://lawiny.gopr.pl/), [Słowacja](https://www.laviny.sk/).
 
 ## Kolorowe niebo
 

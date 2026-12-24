@@ -1,5 +1,5 @@
 "use strict";
-const REGIONS=[["Tatry",49.2,20.03,11],["Tatry Niżne",48.94,19.6,10],["Mała Fatra",49.2,19.05,11],["Beskid Śląski",49.65,18.97,11],["Beskid Żywiecki i Babia Góra",49.52,19.35,11],["Gorce i Beskid Wyspowy",49.61,20.15,11],["Pieniny i Beskid Sądecki",49.44,20.6,11],["Beskid Niski",49.45,21.4,10],["Bieszczady",49.12,22.6,11],["Karkonosze i Izery",50.79,15.6,11],["Góry Sowie i Stołowe",50.6,16.45,10],["Śnieżnik i Jesioniki",50.15,17.03,10]];
+const REGIONS=[["Tatry",49.2,20.03,11,"Kasprowy Wierch"],["Tatry Niżne",48.94,19.6,10,"Chopok"],["Mała Fatra",49.2,19.05,11,"Veľký Rozsutec"],["Beskid Śląski",49.65,18.97,11,"Skrzyczne"],["Beskid Żywiecki i Babia Góra",49.52,19.35,11,"Babia Góra"],["Gorce i Beskid Wyspowy",49.61,20.15,11,"Turbacz"],["Pieniny i Beskid Sądecki",49.44,20.6,11,"Radziejowa"],["Beskid Niski",49.45,21.4,10,"Lackowa"],["Bieszczady",49.12,22.6,11,"Tarnica"],["Karkonosze i okolice",50.80,15.60,11,"Śnieżka"],["Góry Sowie i Stołowe",50.6,16.45,10,"Wielka Sowa"],["Śnieżnik i Jesioniki",50.15,17.03,10,"Śnieżnik"]];
 const DAYS=5,STEP=50,NZ=98,TTL=90*60e3,TZ="Europe/Warsaw";
 const MODELS={
  icon:{name:"ICON-EU",org:"DWD, siatka 7 km",id:"icon_eu",meta:"dwd_icon_eu_native",lv:[950,925,900,850,800,700,600,500],t:1},
@@ -47,7 +47,7 @@ const latStep=k=>.2*2**k,lonStep=k=>.3*2**k,lvl=()=>clamp(10-map.getZoom(),0,2);
 const nk=(k,i,j)=>(i*2**k)+"_"+(j*2**k);
 const stale=n=>!n||Date.now()>n.exp;
 function restore(){try{const s=JSON.parse(localStorage.getItem("chmury5")||"null");if(s&&s.day===today)for(const n of s.nodes)nodes.set(n.key,n)}catch(e){}}
-function persist(){try{localStorage.setItem("chmury5",JSON.stringify({day:today,nodes:[...nodes.values()].slice(-60)}))}catch(e){try{localStorage.removeItem("chmury5")}catch(_){}}}
+function persist(){for(const n of[60,25,10])try{return localStorage.setItem("chmury5",JSON.stringify({day:today,nodes:[...nodes.values()].slice(-n)}))}catch(e){}try{localStorage.removeItem("chmury5")}catch(e){}}
 // Open-Meteo odrzuca zbyt wiele równoczesnych zapytań z jednego adresu: najwyżej 3 naraz i ponowienie po odmowie
 let omBusy=0;const omWait=[];
 async function omFetch(q,force){
@@ -55,37 +55,43 @@ async function omFetch(q,force){
  try{for(let n=1;;n++){const r=await fetch((PROXY?"api/forecast?":"https://api.open-meteo.com/v1/forecast?")+q,{cache:force?"reload":"default",headers:PROXY&&force?{"X-Refresh":"1"}:{}});
   if(r.status!==429||n>4||!/concurrent/i.test(await r.clone().text()))return r;await new Promise(s=>setTimeout(s,400*n+Math.random()*400))}}
  finally{omWait.length?omWait.shift()():omBusy--}}
-async function getModel(m,pts,force){
- const M=MODELS[m],v=["cloud_cover_low","cloud_cover_mid","cloud_cover_high",...M.lv.map(l=>`cloud_cover_${l}hPa`)];
- if(M.h)v.push(...M.lv.map(l=>`geopotential_height_${l}hPa`));if(M.t)v.push(...M.lv.map(l=>`temperature_${l}hPa`));if(M.w)v.push(...M.w.map(l=>`wind_speed_${l}hPa`));
+const baseVars=m=>{const M=MODELS[m],v=["cloud_cover_low","cloud_cover_mid","cloud_cover_high",...M.lv.map(l=>`cloud_cover_${l}hPa`)];
+ if(M.h)v.push(...M.lv.map(l=>`geopotential_height_${l}hPa`));if(M.t)v.push(...M.lv.map(l=>`temperature_${l}hPa`));if(M.w)v.push(...M.w.map(l=>`wind_speed_${l}hPa`));return v};
+async function getModel(m,pts,force,vars=baseVars){
+ const M=MODELS[m],v=vars(m);
  const q=`latitude=${pts.map(p=>p.lat.toFixed(2))}&longitude=${pts.map(p=>p.lon.toFixed(2))}&hourly=${v}&models=${M.id}&forecast_days=${DAYS}&timezone=${encodeURIComponent(TZ)}`;
  const r=await omFetch(q,force);
  if(!r.ok){const e=new Error(r.status);e.status=r.status;e.reason=(await r.json().catch(()=>({}))).reason||"";throw e}
  const d=await r.json(),at=Date.parse(r.headers.get("X-Data-Date")||"")||Date.now();return{at,d:Array.isArray(d)?d:[d]}}
+const pull=(pts,force,st,vars)=>Promise.all(Object.keys(MODELS).map(m=>getModel(m,pts,force,vars).then(r=>{failed.delete(m);return r},e=>{if(e.status===429)st.limit=/minute/i.test(e.reason)?st.limit||"min":"long";if(/api.?key/i.test(e.reason))st.badKey=true;failed.set(m,e.status===429?"limit":"error");return null})));
+function expiry(rs){const at=Math.min(...rs.filter(Boolean).map(r=>r.at));return{at,exp:rs.every(Boolean)?Math.max(at+TTL,Date.now()+6e5):Date.now()+6e4}}
+function baseNode(p,i,rs,floor,x){const n={...p,...x,floor,m:{},H:{},T:{},W:{}};
+ Object.keys(MODELS).forEach((m,q)=>{if(!rs[q])return;const h=rs[q].d[i].hourly,M=MODELS[m];
+  n.m[m]={low:h.cloud_cover_low,mid:h.cloud_cover_mid,high:h.cloud_cover_high,c:M.lv.map(l=>h[`cloud_cover_${l}hPa`])};
+  if(M.h)M.lv.forEach(l=>n.H[l]=h[`geopotential_height_${l}hPa`].map(x=>x==null?null:Math.round(x)));
+  if(M.t)n.T[m]=M.lv.map(l=>h[`temperature_${l}hPa`]);
+  if(M.w)M.w.forEach(l=>n.W[l]=h[`wind_speed_${l}hPa`])});return n}
+const errText=st=>st.limit==="min"?"Chwilowy limit zapytań o pogodę. Prognoza pobierze się sama za minutę.":st.limit?"Limit darmowych zapytań o pogodę jest wyczerpany. Spróbuj ponownie po pełnej godzinie.":st.badKey?"Open-Meteo odrzuciło klucz API. Popraw albo usuń zmienną OPEN_METEO_API_KEY w kontenerze.":"Nie udało się pobrać prognozy. Sprawdź połączenie i naciśnij Odśwież.";
 let loading=false,again=false,retryT;
 async function ensure(force){
  if(loading){again=true;return}
  if(map.getZoom()<8){say("Przybliż mapę, żeby zobaczyć prognozę chmur");refresh();return}
- const k=lvl(),b=map.getBounds(),la=latStep(k),lo=lonStep(k),need=[];
+ const k=lvl(),b=map.getBounds(),la=latStep(k),lo=lonStep(k),need=[],view=[];
  for(let i=Math.floor(b.getSouth()/la);i<=Math.floor(b.getNorth()/la)+1;i++)for(let j=Math.floor(b.getWest()/lo);j<=Math.floor(b.getEast()/lo)+1;j++){
-  const key=nk(k,i,j);if(force||stale(nodes.get(key)))need.push({key,lat:i*la,lon:j*lo})}
- if(!need.length){say();refresh();return}
- if(force)for(const n of nodes.values())n.exp=0; // reszta odświeży się po przesunięciu mapy
- loading=true;say(force?"Odświeżam prognozę…":"Pobieram prognozę chmur…");refresh();let limit=false,badKey=false,done=false;
+  const key=nk(k,i,j);view.push({key,lat:i*la,lon:j*lo});if(force||stale(nodes.get(key)))need.push({key,lat:i*la,lon:j*lo})}
+ const old=()=>layer==="sun"?[]:view.filter(p=>{const n=nodes.get(p.key);return n&&(force||!n.w||Date.now()>n.w.exp)}); // temperaturę, wiatr i opady pobieramy dopiero, gdy są potrzebne
+ if(!need.length&&!old().length){say();refresh();return}
+ if(force)for(const n of nodes.values()){n.exp=0;if(n.w)n.w.exp=0} // reszta odświeży się po przesunięciu mapy
+ loading=true;say(force?"Odświeżam prognozę…":need.length?"Pobieram prognozę chmur…":"Pobieram temperaturę, wiatr i opady…");refresh();const st={};let done=false;
  try{for(let s=0;s<need.length;s+=45){
-  const pts=need.slice(s,s+45),ids=Object.keys(MODELS);
-  const[floors,...rs]=await Promise.all([Promise.all(pts.map(p=>valleyFloor(p.lat,p.lon))),...ids.map(m=>getModel(m,pts,force).then(r=>{failed.delete(m);return r},e=>{if(e.status===429)limit=/minute/i.test(e.reason)?limit||"min":"long";if(/api.?key/i.test(e.reason))badKey=true;failed.set(m,e.status===429?"limit":"error");return null}))]);
-  if(!rs[ids.indexOf("gfs")])throw new Error("brak danych");
-  const all=rs.every(Boolean),at=Math.min(...rs.filter(Boolean).map(r=>r.at)),exp=all?Math.max(at+TTL,Date.now()+6e5):Date.now()+6e4;
-  pts.forEach((p,i)=>{const n={...p,at,exp,floor:floors[i],m:{},H:{},T:{},W:{}};
-   ids.forEach((m,q)=>{if(!rs[q])return;const h=rs[q].d[i].hourly,M=MODELS[m];
-    n.m[m]={low:h.cloud_cover_low,mid:h.cloud_cover_mid,high:h.cloud_cover_high,c:M.lv.map(l=>h[`cloud_cover_${l}hPa`])};
-    if(M.h)M.lv.forEach(l=>n.H[l]=h[`geopotential_height_${l}hPa`].map(x=>x==null?null:Math.round(x)));
-    if(M.t)n.T[m]=M.lv.map(l=>h[`temperature_${l}hPa`]);
-    if(M.w)M.w.forEach(l=>n.W[l]=h[`wind_speed_${l}hPa`])});
-   nodes.delete(p.key);nodes.set(p.key,n)})}
-  done=true;lut.clear();version++;persist();say();if(force)flash(failed.size?"Odświeżono, ale część modeli się nie wczytała.":"Prognoza odświeżona.")}
- catch(e){if(limit==="min"){clearTimeout(retryT);retryT=setTimeout(()=>ensure(force),62e3)}say(limit==="min"?"Chwilowy limit zapytań o pogodę. Prognoza pobierze się sama za minutę.":limit?"Limit darmowych zapytań o pogodę jest wyczerpany. Spróbuj ponownie po pełnej godzinie.":badKey?"Open-Meteo odrzuciło klucz API. Popraw albo usuń zmienną OPEN_METEO_API_KEY w kontenerze.":"Nie udało się pobrać prognozy. Sprawdź połączenie i naciśnij Odśwież.")}
+  const pts=need.slice(s,s+45),[floors,rs]=await Promise.all([Promise.all(pts.map(p=>valleyFloor(p.lat,p.lon))),pull(pts,force,st)]);
+  if(!rs[Object.keys(MODELS).indexOf("gfs")])throw new Error("brak danych");
+  pts.forEach((p,i)=>{const n=baseNode(p,i,rs,floors[i],expiry(rs)),w=nodes.get(p.key)?.w;if(w)n.w=w;nodes.delete(p.key);nodes.set(p.key,n)})}
+  const ws=old();if(ws.length&&need.length){lut.clear();wlut.clear();version++;say("Pobieram temperaturę, wiatr i opady…")}
+  for(let s=0;s<ws.length;s+=45){const pts=ws.slice(s,s+45),rs=await pull(pts,force,st,wxVars);if(!rs.some(Boolean))throw new Error("brak danych");
+   pts.forEach((p,i)=>{const n=nodes.get(p.key);if(n)n.w=wxNode(rs,Object.keys(MODELS),i,expiry(rs))})}
+  done=true;lut.clear();wlut.clear();version++;persist();say();if(force)flash(failed.size?"Odświeżono, ale część modeli się nie wczytała.":"Prognoza odświeżona.")}
+ catch(e){if(st.limit==="min"){clearTimeout(retryT);retryT=setTimeout(()=>ensure(force),62e3)}say(errText(st))}
  loading=false;refresh();if(again){again=false;if(done)ensure()}}
 let sayT;function say(t){clearTimeout(sayT);$("status").hidden=!t;$("status").textContent=t||""}
 function flash(t){say(t);sayT=setTimeout(say,3500)}
@@ -154,18 +160,23 @@ const Cloud=L.GridLayer.extend({createTile(c,done){const cv=document.createEleme
  demTile(c.z,c.x,c.y).then(d=>{if(d){T.e=new Int16Array(S*S);for(let y=0;y<S;y++)for(let x=0;x<S;x++){const i=y*2*256+x*2;T.e[y*S+x]=Math.max(d[i],d[i+1],d[i+256],d[i+257])}paint(T)}done(null,cv)});return cv}});
 const cloud=new Cloud({pane:"cloud",opacity:.8,maxNativeZoom:12,minZoom:8,attribution:"Prognoza: Open-Meteo (ICON, ARPEGE, UKMO, GFS, GEM, ECMWF) · Teren: Tilezen"});
 cloud.on("tileunload",e=>tiles.delete(cloud._tileCoordsToKey(e.coords)));
-function paint(T){if(!T.e)return;const g=T.cv.getContext("2d"),im=g.createImageData(S,S),D=im.data,k=lvl(),la=latStep(k),lo=lonStep(k),cache={};
- const get=(i,j)=>{const q=i+"_"+j;if(!(q in cache)){const n=nodes.get(nk(k,i,j));cache[q]=n?getLut(n,hour):null}return cache[q]};
+function paint(T){if(!T.e)return;const g=T.cv.getContext("2d"),im=g.createImageData(S,S),D=im.data,k=lvl(),la=latStep(k),lo=lonStep(k),cache={},la_=layer,day=isDay(hour);
+ const pick=n=>{if(la_==="sun")return getLut(n,hour);const w=getW(n,hour);if(!w||la_!=="all")return w;const s=getLut(n,hour);return s&&{...w,sun:s.sun}};
+ const get=(i,j)=>{const q=i+"_"+j;if(!(q in cache)){const n=nodes.get(nk(k,i,j));cache[q]=n?pick(n):null}return cache[q]};
  for(let y=0;y<S;y++){const a=T.lat[y]/la,i=Math.floor(a),fy=a-i;let pj=null,A,B,C,E;
   for(let x=0;x<S;x++){const b=T.lon[x]/lo,j=Math.floor(b),fx=b-j;if(j!==pj){A=get(i,j);B=get(i,j+1);C=get(i+1,j);E=get(i+1,j+1);pj=j}
    if(!A||!B||!C||!E)continue;
    const zf=clamp(T.e[y*S+x]/STEP,0,NZ-1.001),q=zf|0,f=zf-q,w1=(1-fy)*(1-fx),w2=(1-fy)*fx,w3=fy*(1-fx),w4=fy*fx;
    const v=K=>w1*(A[K][q]+(A[K][q+1]-A[K][q])*f)+w2*(B[K][q]+(B[K][q+1]-B[K][q])*f)+w3*(C[K][q]+(C[K][q+1]-C[K][q])*f)+w4*(E[K][q]+(E[K][q+1]-E[K][q])*f);
-   const s=v("sun"),o=(y*S+x)*4;let c=rgb(s);if(s>=.5&&(x+y)%8<1&&v("sea")/s>=.5)c=[168,84,0];
+   const o=(y*S+x)*4,hatch=(x+y)%8<1;let c;
+   if(la_==="sun"){const s=v("sun");c=hatch&&s>=.5&&v("sea")/s>=.5?[168,84,0]:rgb(s)}
+   else if(la_==="temp")c=scale(SC.temp,v("t"));else if(la_==="wind")c=scale(SC.wind,v("s"));
+   else if(la_==="rain"){const r=v("pr");c=hatch&&r>=.05&&v("t")<1?[255,255,255]:scale(SC.rain,r)}
+   else{const q=Math.max(kWind(v("s"),v("hi")),kChill(v("ch")),kRain(v("pr"),v("pp")),day?kSun(v("sun")):0);c=q===2&&hatch?[110,30,22]:KRGB[q]}
    D[o]=c[0];D[o+1]=c[1];D[o+2]=c[2];D[o+3]=255}}
  g.putImageData(im,0,0)}
 cloud.addTo(map);
-const layers_=L.control.layers(null,{"Prognoza słońca":cloud,"Dodatkowe szlaki":trails,"Satelita":sat},{collapsed:innerWidth<900,position:"topright"}).addTo(map);
+const layers_=L.control.layers(null,{"Prognoza":cloud,"Dodatkowe szlaki":trails,"Satelita":sat},{collapsed:innerWidth<900,position:"topright"}).addTo(map);
 async function setupMapy(){ // klucz sprawdzamy przed użyciem, bo przy złym kluczu serwer zwraca kafelki z komunikatem błędu
  const key=encodeURIComponent(conf.mapyKey);
  try{const r=await fetch(`https://api.mapy.com/v1/maptiles/outdoor/tiles.json?apikey=${key}`);if(!r.ok)throw 0}catch(e){mapyBad=true;drawModels();return}
@@ -191,11 +202,12 @@ function bestWindow(p,day){const ns=around(p.lat,p.lon);if(!ns)return null;let b
  for(let h=day*24;h<day*24+22;h++){if(!isDay(h,p.lat,p.lon)||!isDay(h+2,p.lat,p.lon))continue;let s=0,ok=true;for(let i=0;i<3;i++){const o=at(ns,p.ele,h+i);if(!o){ok=false;break}s+=o.sun/3}if(ok&&(!best||s>best.v+.005))best={v:s,h:h%24}}
  return best}
 const same=(a,b)=>!!a&&!!b&&a.lat===b.lat&&a.lon===b.lon;
-function select(p,pan){route=null;routeLayer.clearLayers();sel=p;refresh();requestAnimationFrame(()=>requestAnimationFrame(()=>{if(sel===p)pan?map.panTo([p.lat,p.lon]):map.panInside([p.lat,p.lon],{padding:[60,45]})}))}
+function select(p,pan){route=null;aim=null;routeLayer.clearLayers();sel=p;refresh();requestAnimationFrame(()=>requestAnimationFrame(()=>{if(sel===p)pan?map.panTo([p.lat,p.lon]):map.panInside([p.lat,p.lon],{padding:[60,45]})}))}
 map.on("click",async e=>{const la=e.latlng.lat,lo=e.latlng.lng,z=await demAt(la,lo);if(z==null)return flash("Nie udało się odczytać wysokości tego miejsca. Kliknij jeszcze raz.");select({name:"Wybrane miejsce",lat:la,lon:lo,ele:Math.max(0,z)})});
-let raf;function refresh(){cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{shown=pickPeaks();for(const T of tiles.values())paint(T);drawMarkers();drawAnswer();drawPanel();drawTime();drawDrawer();drawModels();ensureSky()})}
-function drawMarkers(){markers.clearLayers();for(const p of shown){const o=at(around(p.lat,p.lon),p.ele,hour);const d=el("div",same(p,sel)?"pk on":"pk"),i=el("i");
-  const f=o&&map.hasLayer(cloud);i.style.background=f?css(o.sun):"#fff";d.append(i,p.name+(f?" "+pct(o.sun):""));
+let raf;function refresh(){cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{shown=pickPeaks();for(const T of tiles.values())paint(T);drawLayers();drawMarkers();drawAnswer();drawPanel();drawTime();drawDrawer();drawModels();ensureSky()})}
+function drawMarkers(){markers.clearLayers();for(const p of shown){const x=val(around(p.lat,p.lon),p.ele,hour);const d=el("div",same(p,sel)?"pk on":"pk"),i=el("i");
+  const f=x&&map.hasLayer(cloud);i.style.background=f?toCss(x.rgb):"#fff";d.append(i,p.name+(f?" "+x.txt:""));
+  if(f&&layer==="wind"){const a=el("span","arr","↓");a.style.transform=`rotate(${Math.round(from(x.w))}deg)`;d.append(a)}
   L.marker([p.lat,p.lon],{icon:L.divIcon({html:d,className:"",iconSize:[0,0]}),keyboard:false}).on("click",()=>select(p)).addTo(markers)}
  if(sel&&!shown.some(p=>same(p,sel)))L.circleMarker([sel.lat,sel.lon],{radius:7,color:"#17332c",weight:3,fillColor:"#fff",fillOpacity:1}).addTo(markers)}
 const fmtDay=(d,o)=>new Intl.DateTimeFormat("pl",{timeZone:TZ,...o}).format(new Date(t0+(d*24+12)*36e5));
@@ -217,7 +229,9 @@ function highlights(){const key=version+"|"+[...off_]+"|"+shown.map(p=>p.name+p.
   if(sea>0&&(!hi.sea||sea>hi.sea.v+.05))hi.sea={v:sea,h}}
  return hi}
 function drawAnswer(){const m=viewMean(hour),H=$("head"),S=$("sub"),J=$("jumps");J.replaceChildren();
- if(!m){H.textContent=loading?"Pobieram prognozę chmur":"Brak prognozy dla tego widoku";S.textContent=map.getZoom()<8?"Przybliż mapę albo wybierz pasmo z listy.":loading?"To potrwa kilka sekund.":"Przesuń mapę nad góry albo odśwież prognozę.";return}
+ const add=(t,x)=>{if(!x)return;const b=el("button"),h=Math.floor(x.h);b.append(el("span","",t),el("b","",dayName(h/24|0).split(" ")[0])," "+hm(x.h));b.setAttribute("aria-pressed",h===hour);b.onclick=()=>setHour(h);J.append(b)};
+ if(m&&layer!=="sun"&&layerAnswer(H,S,add))return;
+ if(!m||layer!=="sun"){H.textContent=loading?"Pobieram prognozę":"Brak prognozy dla tego widoku";S.textContent=map.getZoom()<8?"Przybliż mapę albo wybierz pasmo z listy.":loading?"To potrwa kilka sekund.":"Przesuń mapę nad góry albo odśwież prognozę.";return}
  const z=sunLine(m),top=Math.max(...shown.map(p=>p.ele)),night=!isDay(hour),W=night?"Czyste niebo":"Słońce";
  const up=shown.map(p=>({p,o:at(around(p.lat,p.lon),p.ele,hour)})).filter(x=>x.o&&x.o.sun>=.5).sort((a,b)=>b.o.sun-a.o.sun||b.p.ele-a.p.ele);
  const low=Math.min(...shown.map(p=>p.ele));let sub;
@@ -227,7 +241,7 @@ function drawAnswer(){const m=viewMean(hour),H=$("head"),S=$("sub"),J=$("jumps")
  else{H.textContent=`${W} powyżej ok. ${z} m`;sub=""}
  if(!sub&&up.length){const n=up.length;sub=(n>3?`${up.slice(0,3).map(x=>x.p.name).join(", ")} i ${n-3} ${n-3===1?"inny szczyt":(n-3)%10>=2&&(n-3)%10<=4&&!((n-3)%100>=12&&(n-3)%100<=14)?"inne szczyty":"innych szczytów"}`:up.map(x=>x.p.name).join(", "))+(night?" z czystym niebem.":" z przewagą słońca.")}
  S.textContent=`${cap(when(hour))}. ${sub}`;
- const g=highlights(),add=(t,x)=>{if(!x)return;const b=el("button"),h=Math.floor(x.h);b.append(el("span","",t),el("b","",dayName(h/24|0).split(" ")[0])," "+hm(x.h));b.setAttribute("aria-pressed",h===hour);b.onclick=()=>setHour(h);J.append(b)};
+ const g=highlights();
  add("Dużo słońca",g.sun);add("Morze chmur",g.sea);add("Kolorowe niebo",g.sky)}
 
 /* ---------- słupek wysokości i ranking ---------- */
@@ -235,54 +249,56 @@ let tab="alt";try{tab=localStorage.getItem("tab")||"alt"}catch(e){}
 for(const t of["alt","rank"])$("tab-"+t).onclick=()=>{tab=t;try{localStorage.setItem("tab",t)}catch(e){}refresh()};
 function drawPanel(){const r=tab==="rank";$("tab-alt").setAttribute("aria-selected",!r);$("tab-rank").setAttribute("aria-selected",r);$("alt").hidden=r;$("list").hidden=!r;r?drawList():drawAlt()}
 function drawAlt(){const cvs=$("altcv"),box=$("altl"),w=$("alt").clientWidth,h=$("alt").clientHeight,R=devicePixelRatio||1;box.replaceChildren();if(!w||!h)return;
- cvs.width=w*R;cvs.height=h*R;const g=cvs.getContext("2d");g.scale(R,R);const m=viewMean(hour);if(!shown.length||!m)return;
+ cvs.width=w*R;cvs.height=h*R;const g=cvs.getContext("2d");g.scale(R,R);const m=viewMean(hour),mw=layer==="sun"?null:viewMeanW(hour);if(!shown.length||!m||layer!=="sun"&&!mw)return;
+ const night=!isDay(hour),px_=z=>layer==="sun"?cl(zi(m.c,z)):layer==="temp"?scale(SC.temp,zi(mw.t,z)):layer==="wind"?scale(SC.wind,zi(mw.s,z)):layer==="rain"?scale(SC.rain,mw.pr[0]):KRGB[Math.max(kWind(zi(mw.s,z),zi(mw.hi,z)),kChill(zi(mw.ch,z)),kRain(mw.pr[0],mw.pp[0]),night?0:kSun(zi(m.sun,z)))];
  const top=Math.max(...shown.map(p=>p.ele)),low=Math.min(...shown.map(p=>p.ele)),z1=Math.ceil((top+350)/100)*100,z0=Math.max(0,Math.floor((low-250)/100)*100);
  const x0=46,x1=112,y0=12,y1=h-12,Y=z=>y1-(y1-y0)*(z-z0)/(z1-z0);
- for(let y=y0;y<y1;y++){g.fillStyle=`rgb(${cl(zi(m.c,z1-(z1-z0)*(y-y0)/(y1-y0))).map(Math.round)})`;g.fillRect(x0,y,x1-x0,1.5)}
+ for(let y=y0;y<y1;y++){g.fillStyle=toCss(px_(z1-(z1-z0)*(y-y0)/(y1-y0)));g.fillRect(x0,y,x1-x0,1.5)}
  g.font="13px 'Sofia Sans','Segoe UI',sans-serif";g.textBaseline="middle";g.textAlign="right";
  const st=z1-z0>1400?500:200;for(let z=Math.ceil(z0/st)*st;z<=z1;z+=st){g.fillStyle="#51645e";g.fillText(z,x0-9,Y(z));g.fillRect(x0-5,Y(z),5,1)}
- const s=sunLine(m);if(s!=null&&s>z0&&s<z1){g.fillStyle="#f2a600";g.fillRect(x0-5,Y(s)-1.5,x1-x0+10,3)}
+ const s=layer==="sun"?sunLine(m):null;if(s!=null&&s>z0&&s<z1){g.fillStyle="#f2a600";g.fillRect(x0-5,Y(s)-1.5,x1-x0+10,3)}
  const max=Math.max(3,Math.floor((y1-y0)/25)),L0=shown.slice(0,max);if(sel&&!L0.some(p=>same(p,sel)))L0[L0.length<max?L0.length:max-1]=sel;
- const rows=L0.map(p=>({p,o:at(around(p.lat,p.lon),p.ele,hour),y:clamp(Y(p.ele),y0,y1)})).filter(r=>r.o).sort((a,b)=>b.p.ele-a.p.ele);
+ const rows=L0.map(p=>({p,o:val(around(p.lat,p.lon),p.ele,hour),y:clamp(Y(p.ele),y0,y1)})).filter(r=>r.o).sort((a,b)=>b.p.ele-a.p.ele);
  rows.forEach((r,i)=>r.t=i?Math.max(r.y,rows[i-1].t+23):Math.max(r.y,y0));for(let i=rows.length-1,lim=y1;i>=0;i--){rows[i].t=Math.min(rows[i].t,lim);lim=rows[i].t-23}
  for(const r of rows){const on=same(r.p,sel);g.strokeStyle=on?"#17332c":"#a9b9b4";g.lineWidth=on?2:1;g.beginPath();g.moveTo(x1-9,r.y);g.lineTo(x1+6,r.y);g.lineTo(x1+20,r.t);g.lineTo(x1+27,r.t);g.stroke();
-  g.beginPath();g.arc(x1-9,r.y,5.5,0,7);g.fillStyle=css(r.o.sun);g.fill();g.strokeStyle="#fff";g.lineWidth=3.5;g.stroke();g.strokeStyle="#17332c";g.lineWidth=1.5;g.stroke();
-  const b=el("button");b.style.top=r.t-11+"px";b.append(el("span","n",r.p.name),el("span","e",Math.round(r.p.ele)+" m"),el("span","p",pct(r.o.sun)));b.title=situation(r.o);b.setAttribute("aria-current",on);b.onclick=()=>select(r.p,true);box.append(b)}}
+  g.beginPath();g.arc(x1-9,r.y,5.5,0,7);g.fillStyle=toCss(r.o.rgb);g.fill();g.strokeStyle="#fff";g.lineWidth=3.5;g.stroke();g.strokeStyle="#17332c";g.lineWidth=1.5;g.stroke();
+  const b=el("button");b.style.top=r.t-11+"px";b.append(el("span","n",r.p.name),el("span","e",Math.round(r.p.ele)+" m"),el("span","p",r.o.sh));b.title=`${r.o.txt}. ${say_(r.o)}`;b.setAttribute("aria-current",on);b.onclick=()=>select(r.p,true);box.append(b)}}
 function drawList(){const day=hour/24|0,L0=$("list"),top=L0.scrollTop;L0.replaceChildren();
- const r=shown.map(p=>({p,o:at(around(p.lat,p.lon),p.ele,hour)})).filter(x=>x.o).sort((a,b)=>b.o.sun-a.o.sun||b.p.ele-a.p.ele);
- for(const{p,o}of r){const li=el("li"),b=el("button"),n=el("span","n",p.name+" ");n.append(el("span","",p.ele+" m"));const bar=el("span","bar"),i=el("i");i.style.cssText=`width:${o.sun*100}%;background:${css(o.sun)}`;bar.append(i);
-  const s=el("span","s"),w=bestWindow(p,day);s.append(el("span","",situation(o)));if(w)s.append(el("span","",w.v>=.3?`najlepiej ${w.h}–${w.h+3} (${pct(w.v)})`:"cały dzień słabo"));
-  b.append(n,el("span","p",pct(o.sun)),bar,s);b.setAttribute("aria-current",same(p,sel));b.onclick=()=>select(p,true);li.append(b);L0.append(li)}
+ const r=shown.map(p=>({p,o:val(around(p.lat,p.lon),p.ele,hour)})).filter(x=>x.o).sort((a,b)=>b.o.good-a.o.good||b.p.ele-a.p.ele);
+ for(const{p,o}of r){const li=el("li"),b=el("button"),n=el("span","n",p.name+" ");n.append(el("span","",p.ele+" m"));const bar=el("span","bar"),i=el("i");const part={sun:o.v,temp:(o.v+25)/50,wind:o.v/90,rain:Math.sqrt(o.v/4),all:1}[layer];let bg=toCss(o.rgb);if(layer==="all"){const c=[];for(let h=day*24;h<day*24+24;h++)if(isDay(h,p.lat,p.lon)){const x=val(around(p.lat,p.lon),p.ele,h);c.push(x?toCss(x.rgb):"#e9efed")}bg=stripes(c)}i.style.width=clamp(part,.01,1)*100+"%";i.style.background=bg;bar.append(i);
+  const s=el("span","s");s.append(el("span","",say_(o)),el("span","",bestText(p,day)));
+  b.append(n,el("span","p",o.txt),bar,s);b.setAttribute("aria-current",same(p,sel));b.onclick=()=>select(p,true);li.append(b);L0.append(li)}
  if(!r.length&&!loading)L0.append(el("li","empty","Brak szczytów z prognozą w tym widoku. Przesuń mapę albo wybierz pasmo z listy."));L0.scrollTop=top}
 
 /* ---------- czas ---------- */
-const focusAt=h=>{if(sel)return at(around(sel.lat,sel.lon),sel.ele,h)?.sun;const v=shown.map(p=>at(around(p.lat,p.lon),p.ele,h)?.sun).filter(x=>x!=null).sort((a,b)=>b-a);return v.length?v[v.length*.1|0]:null};
+const focusAt=h=>{if(sel)return val(around(sel.lat,sel.lon),sel.ele,h);const v=shown.map(p=>val(around(p.lat,p.lon),p.ele,h)).filter(Boolean).sort((a,b)=>b.good-a.good);return v.length?v[v.length*(layer==="sun"||layer==="all"?.1:.5)|0]:null};
+const stripes=c=>`linear-gradient(90deg,${c.map((x,k)=>`${x} ${k/c.length*100}% ${(k+1)/c.length*100}%`)})`;
 function drawTime(){const day=hour/24|0,D=$("days"),H=$("hours"),hadFocus=H.contains(document.activeElement);D.replaceChildren();H.replaceChildren();
- const who=sel?sel.name:"najlepszych szczytów w widoku";
- for(let d=0;d<DAYS;d++){const b=el("button"),st=[];let m=null;for(let h=d*24;h<d*24+24;h++)if(isDay(h)){const v=focusAt(h);st.push(v==null?"#e9efed":css(v));if(v!=null)m=Math.max(m??0,v)}
-  const i=el("i");i.style.background=`linear-gradient(90deg,${st.map((c,k)=>`${c} ${k/st.length*100}% ${(k+1)/st.length*100}%`)})`;
-  const nm=el("b"),[w1,w2]=dayName(d).split(" ");nm.append(w1);if(w2)nm.append(el("span",""," "+w2));b.append(nm,el("small","",m!=null?"do "+pct(m):""),i);b.title=m!=null?`Największa szansa na słońce w dzień dla ${who}: ${pct(m)}`:"Brak danych";b.setAttribute("aria-pressed",d===day);b.onclick=()=>setHour(d*24+(hour%24));D.append(b)}
+ const who=sel?sel.name:layer==="sun"||layer==="all"?"najlepsze szczyty w widoku":"typowy szczyt w widoku",what={sun:"szansa na słońce",temp:"temperatura",wind:"wiatr",rain:"opady",all:"ocena"}[layer];
+ for(let d=0;d<DAYS;d++){const b=el("button"),st=[],vs=[];for(let h=d*24;h<d*24+24;h++)if(isDay(h)){const v=focusAt(h);st.push(v?toCss(v.rgb):"#e9efed");if(v)vs.push(v)}
+  const m=dayText(vs),i=el("i");i.style.background=stripes(st);
+  const nm=el("b"),[w1,w2]=dayName(d).split(" ");nm.append(w1);if(w2)nm.append(el("span",""," "+w2));b.append(nm,el("small","",m),i);b.title=m?`${cap(what)} w dzień, ${who}: ${m}`:"Brak danych";b.setAttribute("aria-pressed",d===day);b.onclick=()=>setHour(d*24+(hour%24));D.append(b)}
  let a=24,z=0;for(let i=0;i<24;i++)if(isDay(day*24+i)){a=Math.min(a,i);z=Math.max(z,i)}if(a>z){a=0;z=23}a=Math.max(0,Math.min(a-2,hour%24));z=Math.min(23,Math.max(z+2,hour%24));
- for(let i=a;i<=z;i++){const h=day*24+i,v=focusAt(h),b=el("button",isDay(h)?"":"night",i);if(v!=null){b.style.background=css(v);if(v<.22)b.style.color="#fff"}b.title=`${i}:00`+(v!=null?`, szansa na słońce dla ${who}: ${pct(v)}`:"")+(isDay(h)?"":" (po zmroku: czyste niebo)");b.setAttribute("aria-label",b.title);b.setAttribute("aria-pressed",h===hour);b.onclick=()=>setHour(h);H.append(b)}
+ for(let i=a;i<=z;i++){const h=day*24+i,v=focusAt(h),b=el("button",isDay(h)?"":"night",i);if(v){b.style.background=toCss(v.rgb);b.style.color=isDay(h)?ink(v.rgb):"";if(layer!=="sun")b.append(el("small","",v.sh))}b.title=`${i}:00`+(v?`, ${what}, ${who}: ${v.k!=null?KTXT[v.k]:v.txt}`:"")+(isDay(h)||layer!=="sun"?"":" (po zmroku: czyste niebo)");b.setAttribute("aria-label",b.title);b.setAttribute("aria-pressed",h===hour);b.onclick=()=>setHour(h);H.append(b)}
  drawSky(day,a,z);
  if(hadFocus)H.querySelector("[aria-pressed=true]")?.focus()}
 function setHour(h){hour=clamp(h,0,DAYS*24-1);refresh()}
-addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("mbox").hidden)return toggleModels(false);if(/SELECT|INPUT/.test(e.target.tagName)||e.target.id==="map")return;if(e.key==="ArrowRight")setHour(hour+1);else if(e.key==="ArrowLeft")setHour(hour-1);else return;e.preventDefault()});
+addEventListener("keydown",e=>{if(document.querySelector("dialog[open]"))return;if(e.key==="Escape"&&!$("mbox").hidden)return toggleModels(false);if(/SELECT|INPUT/.test(e.target.tagName)||e.target.id==="map")return;if(e.key==="ArrowRight")setHour(hour+1);else if(e.key==="ArrowLeft")setHour(hour-1);else return;e.preventDefault()});
 
 /* ---------- modele ---------- */
 const clock=s=>new Date(s*1e3).toLocaleTimeString("pl",{timeZone:TZ,hour:"2-digit",minute:"2-digit"});
 const stamp=s=>{const D=x=>new Intl.DateTimeFormat("sv-SE",{timeZone:TZ}).format(x),d=new Date(s*1e3);return(D(d)===D(new Date())?"dziś ":D(d)===D(new Date(Date.now()-864e5))?"wczoraj ":new Intl.DateTimeFormat("pl",{timeZone:TZ,day:"numeric",month:"numeric"}).format(d)+", ")+clock(s)};
 async function loadMeta(){await Promise.all(Object.entries(MODELS).map(async([m,M])=>{try{const r=await fetch(PROXY?`api/meta/${M.meta}`:`https://api.open-meteo.com/data/${M.meta}/static/meta.json`,{cache:"no-cache"});if(r.ok)meta[m]=await r.json()}catch(e){}}));drawModels()}
 function viewNodes(){const s=new Set();for(const p of shown){const n=around(p.lat,p.lon);if(n)n.forEach(q=>s.add(q[0]))}return[...s]}
-function modelState(m){const ns=viewNodes(),x=meta[m],have=ns.filter(n=>n.m[m]);if(!ns.length)return{k:"",t:loading?"Pobieram":"Brak danych"};
- if(!have.length)return{k:"bad",t:failed.get(m)==="limit"?"Limit zapytań":"Nie wczytany"};
+function modelState(m){const ns=viewNodes(),x=meta[m],have=ns.filter(n=>n.m[m]&&(layer==="sun"||n.w?.m[m]));if(!ns.length)return{k:"",t:loading?"Pobieram":"Brak danych"};
+ if(!have.length&&loading)return{k:"",t:"Pobieram"};if(!have.length)return{k:"bad",t:failed.get(m)==="limit"?"Limit zapytań":"Nie wczytany"};
  const at=Math.min(...have.map(n=>n.at))/1e3,s={k:"ok",t:"Wczytany",at};const low=have[0].m[m].low;let e=low.length-1;while(e>0&&low[e]==null)e--;s.end=e;
  if(x){const ready=x.last_run_availability_time+600,fresh=at>=ready;s.run=fresh?x.last_run_initialisation_time:x.last_run_initialisation_time-x.update_interval_seconds;
   s.next=x.last_run_availability_time+x.update_interval_seconds;if(!fresh&&Date.now()/1e3>=ready){s.k="old";s.t="Jest nowszy"}}
  return s}
 function drawModels(){const D=$("mdots"),U=$("mlist");D.replaceChildren();U.replaceChildren();let ok=0,old=0,run=0,at=Infinity;const tot=Object.keys(MODELS).length;
  for(const m in MODELS){const M=MODELS[m],s=modelState(m),used=!off_.has(m);D.append(el("i",used?s.k:""));if(s.k==="ok"||s.k==="old"){if(used)ok++;at=Math.min(at,s.at)}if(s.k==="old")old++;if(s.run)run=Math.max(run,s.run);
-  const li=el("li"),l=el("label"),c=el("input"),b=el("b","",M.name);c.type="checkbox";c.checked=used;c.onchange=()=>{c.checked?off_.delete(m):off_.add(m);if(off_.size===tot){off_.delete(m);flash("Zostaw zaznaczony co najmniej jeden model.")}try{localStorage.setItem("off",JSON.stringify([...off_]))}catch(e){}lut.clear();refresh()};
+  const li=el("li"),l=el("label"),c=el("input"),b=el("b","",M.name);c.type="checkbox";c.checked=used;c.onchange=()=>{c.checked?off_.delete(m):off_.add(m);if(off_.size===tot){off_.delete(m);flash("Zostaw zaznaczony co najmniej jeden model.")}try{localStorage.setItem("off",JSON.stringify([...off_]))}catch(e){}lut.clear();wlut.clear();refresh()};
   b.append(el("span","",M.org));l.append(c,b,el("span","st "+(s.k==="ok"?"":s.k),s.t));
   if(s.at)l.append(el("small","",(s.run?`Przebieg: ${stamp(s.run)}. `:"")+`Pobrany: ${stamp(s.at)}. Sięga do: ${dayName(s.end/24|0).toLowerCase()}, ${s.end%24}:00.`+(s.k==="ok"&&s.next?` Następny ok. ${clock(Math.max(s.next,Date.now()/1e3+600))}.`:"")));
   else if(s.k==="bad")l.append(el("small","",failed.get(m)==="limit"?"Darmowy limit Open-Meteo jest chwilowo wyczerpany.":"Serwer nie odpowiedział. Użyj przycisku Odśwież."));
@@ -300,34 +316,46 @@ $("mrefresh").onclick=()=>{loadMeta();ensure(true);ensureSky(true)};
 /* ---------- przekrój ---------- */
 const cv=$("cv");let view=null;
 function cl(c){const a=[228,239,247],b=[85,101,122];c=clamp(c,0,1);return a.map((x,i)=>x+(b[i]-x)*c)}
-function field(cols,zmin,zmax){const r=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;cv.width=w*r;cv.height=h*r;const g=cv.getContext("2d");g.scale(r,r);g.font="12px 'Sofia Sans','Segoe UI',sans-serif";
- const V={g,x0:46,x1:w-8,y0:18,y1:h-32,zmin,zmax,cols};V.X=i=>V.x0+(V.x1-V.x0)*i/cols.length;V.Y=z=>V.y1-(V.y1-V.y0)*(z-zmin)/(zmax-zmin);
+function plot(cols,x0,zmin,zmax){const r=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;cv.width=w*r;cv.height=h*r;const g=cv.getContext("2d");g.scale(r,r);g.font="12px 'Sofia Sans','Segoe UI',sans-serif";
+ const V={g,x0,x1:w-8,y0:18,y1:h-32,zmin,zmax,cols};V.X=i=>V.x0+(V.x1-V.x0)*i/cols.length;V.Y=z=>V.y1-(V.y1-V.y0)*(z-zmin)/(zmax-zmin);return V}
+function field(cols,zmin,zmax){const V=plot(cols,46,zmin,zmax),g=V.g;
  const H=100,o=document.createElement("canvas");o.width=cols.length;o.height=H;const og=o.getContext("2d"),im=og.createImageData(cols.length,H);
- cols.forEach((c,x)=>{for(let y=0;y<H;y++){const q=(y*cols.length+x)*4;if(!c)continue;const k=cl(zi(c,zmax-(zmax-zmin)*(y+.5)/H));im.data[q]=k[0];im.data[q+1]=k[1];im.data[q+2]=k[2];im.data[q+3]=255}});
+ cols.forEach((c,x)=>{for(let y=0;y<H;y++){const q=(y*cols.length+x)*4;if(!c)continue;const k=layerPx(c,zmax-(zmax-zmin)*(y+.5)/H);im.data[q]=k[0];im.data[q+1]=k[1];im.data[q+2]=k[2];im.data[q+3]=255}});
  og.putImageData(im,0,0);g.imageSmoothingEnabled=true;g.drawImage(o,V.x0,V.y0,V.x1-V.x0,V.y1-V.y0);
  g.fillStyle="#51645e";g.textAlign="right";g.textBaseline="middle";for(let z=Math.ceil(zmin/500)*500;z<=zmax;z+=500){g.fillText(z+" m",V.x0-5,V.Y(z));g.fillStyle="rgba(23,51,44,.12)";g.fillRect(V.x0,V.Y(z),V.x1-V.x0,1);g.fillStyle="#51645e"}
  return V}
-function strip(V,vals){vals.forEach((v,i)=>{if(v==null)return;V.g.fillStyle=css(v);V.g.fillRect(V.X(i),V.y1+3,V.X(i+1)-V.X(i)+.4,9)})}
+function strip(V,vals){vals.forEach((v,i)=>{if(v==null)return;V.g.fillStyle=toCss(v);V.g.fillRect(V.X(i),V.y1+3,V.X(i+1)-V.X(i)+.4,9)})}
 function link(t,u){const a=el("a","",t);a.href=u;a.target="_blank";a.rel="noopener";return a}
 function closeBtn(){const b=el("button","x","×");b.setAttribute("aria-label","Zamknij przekrój");b.onclick=()=>{sel=null;route=null;routeLayer.clearLayers();refresh()};return b}
 function openDrawer(on){$("drawer").hidden=!on;}
 const facts=(...a)=>$("df").replaceChildren(...a.filter(Boolean).map(([t,v])=>{const d=el("div"),x=el("dd");x.append(v);d.append(el("dt","",t),x);return d}));
 function drawDrawer(){view=null;if(route)return drawRoute();if(!sel)return openDrawer(false);openDrawer(true);
- const p=sel,ns=around(p.lat,p.lon),o=at(ns,p.ele,hour);$("dt").textContent=`${p.name}, ${Math.round(p.ele)} m`;
+ const p=sel,ns=around(p.lat,p.lon),o=at(ns,p.ele,hour),x=val(ns,p.ele,hour,layer,true),W=wAt(ns,p.ele,hour,true);$("dt").textContent=`${p.name}, ${Math.round(p.ele)} m`;
  $("dl").replaceChildren(link("Pokaż w mapy.com",`https://mapy.com/pl/turisticka?x=${p.lon.toFixed(5)}&y=${p.lat.toFixed(5)}&z=14&source=coor&id=${p.lon.toFixed(5)}%2C${p.lat.toFixed(5)}`),closeBtn());
- if(!o){$("db").textContent=loading?"Czekam na prognozę…":"Brak prognozy dla tego miejsca i godziny.";facts();cv.width=cv.width;return}
- $("db").textContent=`${situation(o)}, szansa na słońce ${pct(o.sun)}`;
- const n=near(ns),ly=layers(column(ns,hour),n.floor),t=interp(temps(n,hour),p.ele),w=interp(levelsOf(n,hour,l=>n.W[l]?.[hour],MODELS.gfs.w),p.ele),inv=inversion(n,hour);
- const per=el("span"),vs=Object.entries(o.per);for(const[m,v]of vs){const s=el("span","m"),i=el("i");i.style.background=css(v);s.append(i,`${MODELS[m].name} ${pct(v)}`);per.append(s)}
- const gap=Math.max(...vs.map(v=>v[1]))-Math.min(...vs.map(v=>v[1]));
+ if(!o||!x){$("db").textContent=loading?"Czekam na prognozę…":"Brak prognozy dla tego miejsca i godziny.";facts();cv.width=cv.width;return}
+ $("db").textContent={sun:()=>`${situation(o)}, szansa na słońce ${pct(o.sun)}`,temp:()=>`${x.txt}, odczuwalna ${deg(W.ch)}`,wind:()=>`Wiatr ${x.txt}, kierunek ${compass(W)}`,rain:()=>cap(wetTxt(W)),all:()=>`${cap(KTXT[x.k])}${x.k?": "+why(x).map(r=>r[2]).join(", "):""}`}[layer]();
+ const n=near(ns),ly=layers(column(ns,hour),n.floor),t=W?W.t:interp(temps(n,hour),p.ele),w=W?W.s:interp(levelsOf(n,hour,l=>n.W[l]?.[hour],MODELS.gfs.w),p.ele),inv=inversion(n,hour);
+ const per=el("span"),key={temp:"t",wind:"s",rain:"pr",all:"s"}[layer],vs=layer==="sun"?Object.entries(o.per):Object.entries(W.per).filter(q=>q[1][key]!=null).map(([m,q])=>[m,q[key]]);
+ const fm={sun:pct,temp:deg,wind:v=>Math.round(v)+" km/h",rain:v=>v<.05?"sucho":mm(v),all:v=>Math.round(v)+" km/h"}[layer],col=v=>layer==="sun"?css(v):toCss(scale(SC[layer==="all"?"wind":layer],v));
+ for(const[m,v]of vs){const s=el("span","m"),i=el("i");i.style.background=col(v);s.append(i,`${MODELS[m].name} ${fm(v)}`);per.append(s)}
+ const nums=vs.map(v=>v[1]),gap=Math.max(...nums)-Math.min(...nums),differ=layer==="rain"?Math.max(...nums)>=.1&&Math.min(...nums)<.05:gap>{sun:.4,temp:4,wind:20,all:20}[layer];
  const ls=localSun(p,hour/24|0);
- facts(["Kiedy",cap(when(hour))],ls!==undefined&&["Słońce nad górami",ls?`${hm(ls.rise)}–${hm(ls.set)}`:"cały dzień zasłonięte"],["Warstwa chmur",ly.length?ly.map(l=>`${Math.max(l[0],Math.round(n.floor/50)*50)}–${l[1]>=(NZ-1)*STEP?"ponad 4800":l[1]} m`).join(", "):"brak do 4800 m"],t!=null&&["Temperatura",`${Math.round(t)}°C`],w!=null&&["Wiatr",`${Math.round(w)} km/h`],["Inwersja",inv?`${Math.round(inv.a/50)*50}–${Math.round(inv.b/50)*50} m, +${inv.d.toFixed(1).replace(".",",")}°C`:"brak wyraźnej"],[vs.length<2?"Model":gap>.4?"Modele się różnią, prognoza niepewna":"Modele są zgodne",per]);
- const cols=Array.from({length:DAYS*24},(_,h)=>column(ns,h)),V=field(cols,Math.max(0,Math.floor(n.floor/100)*100),Math.max(3000,Math.ceil((p.ele+700)/500)*500)),g=V.g;
- strip(V,cols.map((c,h)=>c?at(ns,p.ele,h).sun:null));
- for(let d=0;d<DAYS;d++){const rs=riseSet(p.lat,p.lon,d);g.fillStyle="#f2a600";g.fillRect(V.X(rs.rise),V.y0-3,V.X(rs.set)-V.X(rs.rise),3);g.fillStyle="#17332c";if(d)g.fillRect(V.X(d*24),V.y0,1,V.y1-V.y0);g.textAlign="left";g.fillText(dayName(d),V.X(d*24)+3,V.y0-9);g.fillStyle="#51645e";g.textAlign="center";for(const q of[6,12,18])g.fillText(q,V.X(d*24+q+.5),V.y1+22)}
+ facts(["Kiedy",cap(when(hour))],ls!==undefined&&["Słońce nad górami",ls?`${hm(ls.rise)}–${hm(ls.set)}`:"cały dzień zasłonięte"],["Warstwa chmur",ly.length?ly.map(l=>`${Math.max(l[0],Math.round(n.floor/50)*50)}–${l[1]>=(NZ-1)*STEP?"ponad 4800":l[1]} m`).join(", "):"brak do 4800 m"],layer==="all"&&["Szansa na słońce",pct(o.sun)],t!=null&&["Temperatura",deg(t)+(W?`, odczuwalna ${deg(W.ch)}`:"")],w!=null&&["Wiatr",`${Math.round(w)} km/h`+(W?`, ${compass(W)}`:"")],W&&["Opady",wetTxt(W)],(layer==="sun"||layer==="temp")&&["Inwersja",inv?`${Math.round(inv.a/50)*50}–${Math.round(inv.b/50)*50} m, +${inv.d.toFixed(1).replace(".",",")}°C`:"brak wyraźnej"],[(layer==="all"?"Wiatr według modeli. ":"")+(vs.length<2?"Jeden model":differ?"Modele się różnią, prognoza niepewna":"Modele są zgodne"),per]);
+ if(layer==="all")return drawRows(p,ns);
+ const cols=Array.from({length:DAYS*24},(_,h)=>layerCol(ns,h)),vals=cols.map((c,h)=>c&&val(ns,p.ele,h)),V=field(cols,Math.max(0,Math.floor(n.floor/100)*100),Math.max(3000,Math.ceil((p.ele+700)/500)*500)),g=V.g;
+ strip(V,vals.map(x=>x&&x.rgb));dayAxis(V,p);
  g.fillStyle="#fff";g.fillRect(V.x0,V.Y(p.ele)-2,V.x1-V.x0,4);g.fillStyle="#a85400";g.fillRect(V.x0,V.Y(p.ele)-1,V.x1-V.x0,2);
  g.strokeStyle="#17332c";g.lineWidth=2;g.strokeRect(V.X(hour),V.y0,V.X(hour+1)-V.X(hour),V.y1-V.y0+13);
- view={V,tip:(i,z)=>cols[i]?`${when(i)}\nchmury na ${Math.round(z/50)*50} m: ${pct(zi(cols[i],z))}\nsłońce na ${Math.round(p.ele)} m: ${pct(at(ns,p.ele,i).sun)}`:when(i)+"\nbrak danych",click:i=>setHour(i)}}
+ const tipAt={temp:(c,z)=>`${deg(zi(c,z))} na ${Math.round(z/50)*50} m`,wind:(c,z)=>`${Math.round(zi(c,z))} km/h na ${Math.round(z/50)*50} m`}[layer]||((c,z)=>`chmury na ${Math.round(z/50)*50} m: ${pct(zi(c,z))}`);
+ view={V,tip:(i,z)=>vals[i]?`${when(i)}\n${tipAt(cols[i],z)}\n${Math.round(p.ele)} m: ${layer==="sun"?"szansa na słońce ":""}${vals[i].txt}`:when(i)+"\nbrak danych",click:i=>setHour(i)}}
+function dayAxis(V,p){const g=V.g;for(let d=0;d<DAYS;d++){const rs=riseSet(p.lat,p.lon,d);g.fillStyle="#f2a600";g.fillRect(V.X(rs.rise),V.y0-3,V.X(rs.set)-V.X(rs.rise),3);g.fillStyle="#17332c";if(d)g.fillRect(V.X(d*24),V.y0,1,V.y1-V.y0);g.textAlign="left";g.fillText(dayName(d),V.X(d*24)+3,V.y0-9);g.fillStyle="#51645e";g.textAlign="center";for(const q of[6,12,18])g.fillText(q,V.X(d*24+q+.5),V.y1+22)}}
+function drawRows(p,ns){ // ocena ogólna: jeden wiersz na każdy limit
+ const X=Array.from({length:DAYS*24},(_,h)=>val(ns,p.ele,h)),V=plot(X,82,0,1),g=V.g;
+ const R=[["Ocena",x=>x.k],["Słońce",x=>x.sun==null?null:kSun(x.sun)],["Wiatr",x=>kWind(x.w.s,x.w.hi)],["Odczuwalna",x=>kChill(x.w.ch)],["Opady",x=>kRain(x.w.pr,x.w.pp)]],H=(V.y1-V.y0)/R.length;
+ R.forEach(([t,f],i)=>{const y=V.y0+i*H+2,hh=H-(i?4:3);g.fillStyle="#17332c";g.textAlign="right";g.textBaseline="middle";g.fillText(t,V.x0-7,y+hh/2);
+  X.forEach((x,h)=>{const k=x&&f(x);g.fillStyle=k==null?"#e9efed":toCss(KRGB[k]);g.globalAlpha=k==null||isDay(h,p.lat,p.lon)?1:.35;g.fillRect(V.X(h),y,V.X(h+1)-V.X(h)-.6,hh);g.globalAlpha=1})});
+ dayAxis(V,p);g.strokeStyle="#17332c";g.lineWidth=2;g.strokeRect(V.X(hour),V.y0,V.X(hour+1)-V.X(hour),V.y1-V.y0);
+ view={V,tip:i=>{const x=X[i];return x?`${when(i)}: ${KTXT[x.k]}\n${x.sun==null?"noc":"słońce "+pct(x.sun)}\nwiatr ${Math.round(x.w.s)} km/h, ${compass(x.w)}\n${deg(x.w.t)}, odczuwalna ${deg(x.w.ch)}\n${wetTxt(x.w)}`:when(i)+"\nbrak danych"},click:i=>setHour(i)}}
 cv.addEventListener("pointermove",e=>{const T=$("tip");if(!view)return T.hidden=true;const r=cv.getBoundingClientRect(),V=view.V,x=e.clientX-r.left,y=e.clientY-r.top;if(x<V.x0||x>=V.x1)return T.hidden=true;
  T.textContent=view.tip(Math.floor((x-V.x0)/(V.x1-V.x0)*V.cols.length),V.zmin+(V.zmax-V.zmin)*clamp((V.y1-y)/(V.y1-V.y0),0,1));T.hidden=false;T.style.left=Math.min(e.clientX+14,innerWidth-T.offsetWidth-8)+"px";T.style.top=e.clientY-T.offsetHeight-10+"px"});
 cv.addEventListener("pointerleave",()=>$("tip").hidden=true);
@@ -351,23 +379,28 @@ async function loadGpx(txt,fname){
  openDrawer(true);drawRoute();map.invalidateSize({pan:false});map.fitBounds(L.latLngBounds(pts.map(p=>[p.lat,p.lon])),{padding:[40,40]});refresh()}
 function drawRoute(){openDrawer(true);routeLayer.clearLayers();const P=route.pts,last=P[P.length-1];
  L.polyline(P.map(p=>[p.lat,p.lon]),{color:"#17332c",weight:9}).addTo(routeLayer);
- const R=P.map(p=>{const h=Math.floor(hour+p.h);if(h>=DAYS*24)return null;const ns=around(p.lat,p.lon);const o=at(ns,p.ele,h);return o&&{o,h,col:column(ns,h)}});
- for(let i=1;i<P.length;i++)L.polyline([[P[i-1].lat,P[i-1].lon],[P[i].lat,P[i].lon]],{color:R[i]?css(R[i].o.sun):"#fff",weight:5,interactive:false}).addTo(routeLayer);
+ const R=P.map(p=>{const h=Math.floor(hour+p.h);if(h>=DAYS*24)return null;const ns=around(p.lat,p.lon);const x=val(ns,p.ele,h);return x&&{x,h,col:layerCol(ns,h)}});
+ for(let i=1;i<P.length;i++)L.polyline([[P[i-1].lat,P[i-1].lon],[P[i].lat,P[i].lon]],{color:R[i]?toCss(R[i].x.rgb):"#fff",weight:5,interactive:false}).addTo(routeLayer);
  $("dt").textContent=route.name;$("dl").replaceChildren(closeBtn());const ok=R.filter(Boolean);
  const dur=`${Math.floor(last.h)} h ${String(Math.round(last.h%1*60)).padStart(2,"0")} min`;
  if(!ok.length){$("db").textContent=loading?"Czekam na prognozę…":"Brak prognozy dla tej trasy i godziny.";facts()}
- else{$("db").textContent=`${Math.round(100*ok.filter(r=>r.o.sun>=.5).length/ok.length)}% trasy z przewagą słońca`;
+ else{const xs=ok.map(r=>r.x),vs=xs.map(x=>x.v),a=Math.min(...vs),b=Math.max(...vs),bad=ok.filter(r=>r.x.k===b);
+  $("db").textContent={sun:()=>`${Math.round(100*vs.filter(v=>v>=.5).length/vs.length)}% trasy z przewagą słońca`,temp:()=>`Od ${num(a)} do ${deg(b)}, odczuwalna do ${deg(Math.min(...xs.map(x=>x.w.ch)))}`,wind:()=>`Wiatr do ${Math.round(b)} km/h`,rain:()=>b<.05?"Sucho na całej trasie":`Do ${mm(b)} na godzinę, szansa do ${Math.round(Math.max(...xs.map(x=>x.w.pp)))}%`,
+   all:()=>b?`${cap(KTXT[b])} na ${Math.max(1,Math.round(100*bad.length/ok.length))}% trasy: ${dayWhy(bad)}`:"Cała trasa w granicach limitów"}[layer]();
   let t=0;P.forEach((p,i)=>{if(p.ele>P[t].ele)t=i});
-  facts(["Start (zmienisz na pasku godzin)",cap(when(hour))],["Długość",`${(last.d/1000).toFixed(1).replace(".",",")} km`],["Marsz bez przerw",dur],R[t]&&[`Najwyższy punkt, ${Math.round(P[t].ele)} m`,`ok. ${R[t].h%24}:00, ${situation(R[t].o).toLowerCase()} (${pct(R[t].o.sun)})`])}
+  facts(["Start (zmienisz na pasku godzin)",cap(when(hour))],["Długość",`${(last.d/1000).toFixed(1).replace(".",",")} km`],["Marsz bez przerw",dur],R[t]&&[`Najwyższy punkt, ${Math.round(P[t].ele)} m`,`ok. ${R[t].h%24}:00, ${say_(R[t].x).toLowerCase()}`+(layer==="all"?"":` (${R[t].x.txt})`)])}
  const es=P.map(p=>p.ele),mn=Math.min(...es),mx=Math.max(...es),V=field(R.map(r=>r&&r.col),Math.max(0,Math.floor((mn-150)/100)*100),Math.max(Math.ceil((mx+500)/100)*100,mn+1200)),g=V.g;
- g.beginPath();g.moveTo(V.x0,V.y1);P.forEach((p,i)=>g.lineTo(V.X(i+.5),V.Y(p.ele)));g.lineTo(V.x1,V.y1);g.closePath();g.fillStyle="#3c4a3f";g.fill();strip(V,R.map(r=>r&&r.o.sun));
+ g.beginPath();g.moveTo(V.x0,V.y1);P.forEach((p,i)=>g.lineTo(V.X(i+.5),V.Y(p.ele)));g.lineTo(V.x1,V.y1);g.closePath();g.fillStyle="#3c4a3f";g.fill();strip(V,R.map(r=>r&&r.x.rgb));
  g.fillStyle="#51645e";g.textAlign="center";const st=Math.max(1,Math.round(last.d/1000/8));for(let k=st;k<last.d/1000;k+=st)g.fillText(k+" km",V.x0+(V.x1-V.x0)*k*1000/last.d,V.y1+22);
- view={V,tip:(i,z)=>R[i]?`${(P[i].d/1000).toFixed(1).replace(".",",")} km, ${Math.round(P[i].ele)} m, ok. ${R[i].h%24}:00\nszansa na słońce: ${pct(R[i].o.sun)}\n${situation(R[i].o)}`:"brak danych"}}
+ view={V,tip:(i,z)=>R[i]?`${(P[i].d/1000).toFixed(1).replace(".",",")} km, ${Math.round(P[i].ele)} m, ok. ${R[i].h%24}:00\n${layer==="sun"?"szansa na słońce: ":""}${R[i].x.k!=null?KTXT[R[i].x.k]:R[i].x.txt}\n${say_(R[i].x)}`:"brak danych"}}
 
 /* ---------- start ---------- */
 const rs=$("region");rs.append(new Option("Inny obszar",""));REGIONS.forEach((r,i)=>rs.append(new Option(r[0],i)));
-rs.onchange=()=>{if(rs.value==="")return;const r=REGIONS[rs.value];sel=null;route=null;routeLayer.clearLayers();try{localStorage.setItem("region",rs.value)}catch(e){}map.setView([r[1],r[2]],r[3])};
-new ResizeObserver(()=>{map.invalidateSize({pan:false});if(sel)map.panInside([sel.lat,sel.lon],{padding:[60,45]})}).observe($("map"));
+rs.onchange=()=>{if(rs.value==="")return;goRegion(+rs.value)};
+function goRegion(i){const r=REGIONS[i];sel=null;route=null;routeLayer.clearLayers();rs.value=i;aimAt([r[1],r[2]],Math.max(10,r[3]-(innerWidth<=820?1:0)))}
+// dopóki użytkownik nie ruszy mapy, środek zostaje na wybranym paśmie, choć nagłówek zmienia wysokość
+let aim=null;const aimAt=(c,z)=>{map.setView(c,z);aim=c};map.on("dragstart zoomstart",()=>aim=null);
+new ResizeObserver(()=>{map.invalidateSize({pan:false});if(aim&&!sel&&!route)map.panTo(aim,{animate:false});if(sel)map.panInside([sel.lat,sel.lon],{padding:[60,45]})}).observe($("map"));
 let mt;map.on("moveend",()=>{clearTimeout(mt);mt=setTimeout(ensure,350);refresh()});
 map.on("dragend",()=>rs.value="");
 addEventListener("resize",refresh);
@@ -375,5 +408,6 @@ document.fonts?.ready.then(refresh);
 // karta zostawiona otwarta: nowa doba przesuwa oś czasu, a po 90 minutach dane są pobierane ponownie
 document.addEventListener("visibilitychange",()=>{if(document.hidden)return;if(new Intl.DateTimeFormat("sv-SE",{timeZone:TZ}).format(new Date())!==today)return location.reload();loadMeta();ensure()});
 setInterval(()=>{if(!document.hidden)loadMeta()},15*6e4);
-let r0=0;try{r0=+localStorage.getItem("region")||0}catch(e){}if(!REGIONS[r0])r0=0;
-restore();rs.value=r0;map.setView([REGIONS[r0][1],REGIONS[r0][2]],REGIONS[r0][3]);setup();
+restore();setupSettings();setupCompare();
+if(settings.region==="@old"&&settings.view){rs.value="";aimAt(settings.view.slice(0,2),settings.view[2])}else goRegion(Math.max(0,REGIONS.findIndex(r=>r[0]===settings.region)));
+setup();
