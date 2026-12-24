@@ -46,9 +46,9 @@ function ensureSky(force){clearTimeout(skyT);skyT=setTimeout(async()=>{
  sky.set(k,{...old,exp:Date.now()+6e4}); // blokada powtórek, także po błędzie
  const pts=["rise","set"].flatMap(e=>{const az=sunPos(f.lat,f.lon,riseSet(f.lat,f.lon,2)[e]).az;return KM.map(km=>dest(f.lat,f.lon,az,km))});
  const ids=Object.keys(MODELS),v=["cloud_cover_low","cloud_cover_mid"];
- const q=`latitude=${pts.map(p=>p[0].toFixed(2))}&longitude=${pts.map(p=>p[1].toFixed(2))}&hourly=${v}&models=${ids.map(m=>MODELS[m].id)}&forecast_days=${DAYS}&timezone=${encodeURIComponent(TZ)}`;
+ const q=`latitude=${pts.map(p=>p[0].toFixed(2))}&longitude=${pts.map(p=>p[1].toFixed(2))}&hourly=${v}&models=${ids.map(m=>MODELS[m].id)}&${RANGE}&timezone=${encodeURIComponent(TZ)}`;
  try{const r=await omFetch(q,force);if(!r.ok)throw new Error(r.status);
-  const d=await r.json(),pick=i=>Object.fromEntries(ids.map(m=>[m,v.map(x=>d[i].hourly[`${x}_${MODELS[m].id}`])]));
+  const d=checkDay(await r.json()),pick=i=>Object.fromEntries(ids.map(m=>[m,v.map(x=>d[i].hourly[`${x}_${MODELS[m].id}`])]));
   sky.set(k,{exp:Date.now()+TTL,rise:[0,1,2].map(pick),set:[3,4,5].map(pick)});refresh()}
  catch(e){setTimeout(()=>ensureSky(),65e3)}},force?0:500)}
 const lerpH=(a,h)=>{if(!a)return null;const i=Math.floor(h),x=a[i],y=a[Math.min(i+1,a.length-1)];return x==null?null:(x+((y??x)-x)*(h-i))/100};
