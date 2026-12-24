@@ -9,6 +9,7 @@ Mapa, która pokazuje, gdzie w górach szczyty wystają ponad chmury i jest szan
 - **Ogółem:** każda godzina i szczyt ocenione według Twoich limitów, z podanym powodem.
 - **Gdzie jechać:** porównanie 12 pasm na 5 dni.
 - **Przekrój:** chmury, inwersja, temperatura i wiatr dla dowolnego miejsca.
+- **Śnieg:** pokrywa i świeży opad na 24 i 72 godziny dla wybranego miejsca, z każdego modelu osobno.
 - **Wschody i zachody:** godziny, moment zniknięcia Słońca za górami w wybranym miejscu i szansa na kolorowe niebo.
 - **Panorama:** przycisk na mapie pokazuje ten sam obszar i godzinę z boku: granie, chmury z prognozy i szczyty na skali wysokości. Można patrzeć na południe albo na północ, przesuwać widok i klikać grań.
 - **Trasa GPX:** eksport z mapy.com pokazany według godziny dojścia do każdego odcinka. Plik nie opuszcza przeglądarki.
@@ -66,6 +67,10 @@ To oszacowanie, a nie sprawdzone statystycznie prawdopodobieństwo. Granica chmu
 - **Gdzie jechać** ocenia jeden szczyt odniesienia w paśmie i tylko godziny dzienne.
 
 Ocena nie obejmuje burz, porywów, lawin ani stanu szlaków. Komunikaty lawinowe: [TOPR](https://lawiny.topr.pl/), [GOPR](https://lawiny.gopr.pl/), [Słowacja](https://www.laviny.sk/).
+
+## Śnieg
+
+Pokrywę podają ICON-EU, GFS, GEM i ECMWF, a świeży opad wszystkie sześć modeli. Liczby dotyczą pól siatki 7–25 km i potrafią się różnić o kilkadziesiąt centymetrów, dlatego aplikacja pokazuje zakres i każdy model osobno, a nie średnią. Śnieg nie wpływa na ocenę ogólną. Dane są pobierane dopiero po wybraniu miejsca.
 
 ## Kolorowe niebo
 

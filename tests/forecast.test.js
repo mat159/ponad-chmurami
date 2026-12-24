@@ -11,8 +11,8 @@ function load(now,respond){
  const ctx={console,Intl,setTimeout,clearTimeout,Date:FakeDate,location:{protocol:"http:"},localStorage:{getItem:()=>null,setItem(){},removeItem(){}},
   fetch:async u=>{urls.push(u);return new Response(JSON.stringify(respond(new URL(u,"http://x/").searchParams)),{status:200})}};
  vm.createContext(ctx);const app=read("app.js");
- vm.runInContext([read("sky.js"),read("layers.js"),cut(app,"","/* ---------- mapa ---------- */"),cut(app,"const fmtDay=","/* ---------- odpowiedź"),
-  "globalThis.X={MODELS,nodes,off_,nk,around,getModel,wxVars,wxNode,wAt,wetTxt,chance,maxPp,kRain,lim,when,dayName,dayDate,layers,sunLine,deg,kmh,mm,pct,dry,compassDeg,setLayerName:l=>layer=l}"].join("\n"),ctx);
+ vm.runInContext([read("sky.js"),read("layers.js"),read("snow.js"),cut(app,"","/* ---------- mapa ---------- */"),cut(app,"const fmtDay=","/* ---------- odpowiedź"),
+  "globalThis.X={MODELS,nodes,off_,nk,around,getModel,wxVars,wxNode,wAt,wetTxt,chance,maxPp,kRain,lim,when,dayName,dayDate,layers,sunLine,deg,kmh,mm,pct,dry,compassDeg,snowDepth,snowSum,snowRange,cmD,cmF,setLayerName:l=>layer=l}"].join("\n"),ctx);
  return{...ctx.X,urls,T}}
 
 const hours=(day,n=120)=>Array.from({length:n},(_,h)=>new Date(Date.parse(day)+h*36e5).toISOString().slice(0,16));
@@ -77,3 +77,11 @@ test("granice chmur i słońca są liczone między poziomami co 50 m",()=>{
  assert.deepEqual(Array.from(x.layers(c,500),r=>[...r]),[[970,1230]]);const s=new Float32Array(98).fill(1);s.fill(0,0,24);s[24]=.3;s[25]=.55;assert.equal(x.sunLine({sun:s}),1240);assert.equal(x.sunLine({sun:new Float32Array(98)}),null)});
 test("warstwa chmur od dna doliny zaczyna się na wysokości doliny",()=>{
  const x=load(NOON),c=new Float32Array(98).fill(1);c.fill(0,20);assert.deepEqual(Array.from(x.layers(c,512),r=>[...r]),[[512,980]])});
+
+/* ---------- śnieg ---------- */
+test("świeży śnieg to suma godzin po wybranej porze, a poza prognozą nie ma liczby",()=>{
+ const x=load(NOON),f=Array.from({length:120},(_,i)=>i===10?50:i>10&&i<=34?.5:0),m={f,d:Array(120).fill(.74)};
+ assert.equal(x.snowSum(m,10,24),12);assert.equal(x.snowSum(m,95,24),0);assert.equal(x.snowSum(m,96,24),null);assert.equal(x.snowDepth(m,10),74);
+ const gap={f:f.map((v,i)=>i>100?null:v),d:Array(120).fill(null)};assert.equal(x.snowSum(gap,90,24),null);assert.equal(x.snowDepth(gap,10),null);assert.equal(x.snowDepth(undefined,10),null)});
+test("zakres śniegu pomija modele bez danych i nie zamienia ich na zero",()=>{
+ const x=load(NOON);assert.equal(x.snowRange([74,null,1.2,22],x.cmD),"1–74 cm");assert.equal(x.snowRange([.7,.7],x.cmF),"0,7 cm");assert.equal(x.snowRange([0,.04],x.cmF),"0,0 cm");assert.equal(x.snowRange([null,null],x.cmD),null)});
