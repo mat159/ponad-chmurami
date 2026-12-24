@@ -17,11 +17,7 @@ const today=new Intl.DateTimeFormat("sv-SE",{timeZone:TZ}).format(new Date());
 const nowH=+new Intl.DateTimeFormat("en-GB",{timeZone:TZ,hour:"2-digit",hourCycle:"h23"}).format(new Date());
 const off=(()=>{const d=new Date(),u=new Date(d.toLocaleString("en-US",{timeZone:"UTC"})),w=new Date(d.toLocaleString("en-US",{timeZone:TZ}));return Math.round((w-u)/36e5)})();
 const t0=Date.parse(today+"T00:00Z")-off*36e5;
-function sunAlt(lat,lon,h){ // wysokość Słońca w stopniach
- const d=(t0+h*36e5)/864e5-10957.5,r=Math.PI/180,g=(357.529+.98560028*d)*r,q=280.459+.98564736*d,
- L=(q+1.915*Math.sin(g)+.02*Math.sin(2*g))*r,e=23.439*r,dec=Math.asin(Math.sin(e)*Math.sin(L)),ra=Math.atan2(Math.cos(e)*Math.sin(L),Math.cos(L)),
- H=(280.46062+360.98564737*d+lon)*r-ra;
- return Math.asin(Math.sin(lat*r)*Math.sin(dec)+Math.cos(lat*r)*Math.cos(dec)*Math.cos(H))/r}
+const sunAlt=(lat,lon,h)=>sunPos(lat,lon,h).alt; // sky.js
 const isDay=(h,la,lo)=>{const c=la==null?map.getCenter():{lat:la,lng:lo};return sunAlt(c.lat,c.lng,h+.5)>0};
 let hour=nowH<14?Math.max(nowH,8):24+10;
 
@@ -99,15 +95,16 @@ function profile(n,m,h){
  return{z,c,high:(d.high[h]??0)/100}}
 function getLut(n,h){
  const key=n.key+"@"+h;let L=lut.get(key);if(L)return L;
- L={sun:new Float32Array(NZ),sea:new Float32Array(NZ),c:new Float32Array(NZ),per:{},n:0};
+ L={sun:new Float32Array(NZ),sea:new Float32Array(NZ),c:new Float32Array(NZ),vis:new Float32Array(NZ),per:{},n:0};
  for(const m in MODELS){if(off_.has(m))continue;const P=profile(n,m,h);if(!P)continue;L.n++;
   const C=new Float32Array(NZ),S=new Float32Array(NZ);let q=0;
   for(let i=0;i<NZ;i++){const z=i*STEP;while(q<P.z.length-2&&P.z[q+1]<z)q++;
    const f=clamp((z-P.z[q])/(P.z[q+1]-P.z[q]),0,1);C[i]=P.c[q]+(P.c[q+1]-P.c[q])*f}
   let up=0;for(let i=NZ-1;i>=0;i--){up=Math.max(up,C[i]);S[i]=(1-up)*(1-.4*P.high)}
   let dn=0;for(let i=0;i<NZ;i++){const j=i-3;if(j>=0&&j*STEP>=n.floor)dn=Math.max(dn,C[j]);L.sun[i]+=S[i];L.sea[i]+=S[i]*dn;L.c[i]+=C[i]}
+  let v=0;for(let i=NZ-1;i>=0;i--){if(i*STEP<=2600)v=Math.max(v,C[i]);L.vis[i]+=1-Math.max(v,C[i])} // widok na niebo: bez niskich chmur na tej wysokości i nad nią
   L.per[m]=S}
- if(!L.n)L=null;else for(let i=0;i<NZ;i++){L.sun[i]/=L.n;L.sea[i]/=L.n;L.c[i]/=L.n}
+ if(!L.n)L=null;else for(let i=0;i<NZ;i++){L.sun[i]/=L.n;L.sea[i]/=L.n;L.c[i]/=L.n;L.vis[i]/=L.n}
  if(lut.size>9000)lut.clear();lut.set(key,L);return L}
 function around(la,lo){ // 4 węzły i wagi
  for(const k of[0,1,2]){const a=la/latStep(k),b=lo/lonStep(k),i=Math.floor(a),j=Math.floor(b),y=a-i,x=b-j;
@@ -115,8 +112,8 @@ function around(la,lo){ // 4 węzły i wagi
   if(r.every(q=>q[0]))return r}
  return null}
 const zi=(A,z)=>{const f=clamp(z/STEP,0,NZ-1.001),i=f|0;return A[i]+(A[i+1]-A[i])*(f-i)};
-function at(ns,z,h){if(!ns)return null;const o={sun:0,sea:0,c:0,per:{}};
- for(const[n,w]of ns){const L=getLut(n,h);if(!L)return null;o.sun+=w*zi(L.sun,z);o.sea+=w*zi(L.sea,z);o.c+=w*zi(L.c,z);for(const m in L.per)o.per[m]=(o.per[m]||0)+w*zi(L.per[m],z)}
+function at(ns,z,h){if(!ns)return null;const o={sun:0,sea:0,c:0,vis:0,per:{}};
+ for(const[n,w]of ns){const L=getLut(n,h);if(!L)return null;o.sun+=w*zi(L.sun,z);o.sea+=w*zi(L.sea,z);o.c+=w*zi(L.c,z);o.vis+=w*zi(L.vis,z);for(const m in L.per)o.per[m]=(o.per[m]||0)+w*zi(L.per[m],z)}
  return o}
 function column(ns,h){const o=new Float32Array(NZ);for(const[n,w]of ns){const L=getLut(n,h);if(!L)return null;for(let i=0;i<NZ;i++)o[i]+=w*L.c[i]}return o}
 function situation(o){if(o.sun>=.5)return o.sea/o.sun>=.5?"Słońce nad morzem chmur":"Przewaga słońca";
@@ -186,7 +183,7 @@ function bestWindow(p,day){const ns=around(p.lat,p.lon);if(!ns)return null;let b
 const same=(a,b)=>!!a&&!!b&&a.lat===b.lat&&a.lon===b.lon;
 function select(p,pan){route=null;routeLayer.clearLayers();sel=p;refresh();requestAnimationFrame(()=>requestAnimationFrame(()=>{if(sel===p)pan?map.panTo([p.lat,p.lon]):map.panInside([p.lat,p.lon],{padding:[60,45]})}))}
 map.on("click",async e=>{const la=e.latlng.lat,lo=e.latlng.lng,z=await demAt(la,lo);if(z==null)return flash("Nie udało się odczytać wysokości tego miejsca. Kliknij jeszcze raz.");select({name:"Wybrane miejsce",lat:la,lon:lo,ele:Math.max(0,z)})});
-let raf;function refresh(){cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{shown=pickPeaks();for(const T of tiles.values())paint(T);drawMarkers();drawAnswer();drawPanel();drawTime();drawDrawer();drawModels()})}
+let raf;function refresh(){cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{shown=pickPeaks();for(const T of tiles.values())paint(T);drawMarkers();drawAnswer();drawPanel();drawTime();drawDrawer();drawModels();ensureSky()})}
 function drawMarkers(){markers.clearLayers();for(const p of shown){const o=at(around(p.lat,p.lon),p.ele,hour);const d=el("div",same(p,sel)?"pk on":"pk"),i=el("i");
   const f=o&&map.hasLayer(cloud);i.style.background=f?css(o.sun):"#fff";d.append(i,p.name+(f?" "+pct(o.sun):""));
   L.marker([p.lat,p.lon],{icon:L.divIcon({html:d,className:"",iconSize:[0,0]}),keyboard:false}).on("click",()=>select(p)).addTo(markers)}
@@ -203,7 +200,8 @@ function viewMean(h){ // średni profil dla szczytów w widoku
  if(!n)return null;for(let i=0;i<NZ;i++){sun[i]/=n;c[i]/=n}return{sun,c}}
 const sunLine=m=>{const i=m.sun.findIndex(v=>v>=.5);return i<0?null:i*STEP};
 let hiKey="",hi=null,version=0;
-function highlights(){const key=version+"|"+[...off_]+"|"+shown.map(p=>p.name+p.lat).join();if(key===hiKey)return hi;hiKey=key;hi={sun:null,sea:null};
+function highlights(){const key=version+"|"+[...off_]+"|"+shown.map(p=>p.name+p.lat).join()+"|"+skyKey(skyFocus())+(sky.get(skyKey(skyFocus()))?.set?1:0)+(sel?sel.lat:"");if(key===hiKey)return hi;hiKey=key;hi={sun:null,sea:null,sky:null};
+ for(let d=0;d<DAYS;d++)for(const e of["rise","set"]){const o=skyEvent(d,e);if(o.level>=2&&o.h>nowH+(new Date).getMinutes()/60&&(!hi.sky||o.s>hi.sky.s+.03))hi.sky=o}
  for(let h=0;h<DAYS*24;h++){if(h<=nowH-1||!isDay(h))continue;let s=0,sea=0,n=0;for(const p of shown){const o=at(around(p.lat,p.lon),p.ele,h);if(!o)continue;n++;s+=o.sun;if(o.sun>=.5&&o.sea/o.sun>=.5)sea+=o.sea}
   if(!n)continue;s/=n;const v=s-Math.abs(h%24-11.5)*.006;if(s>=.5&&(!hi.sun||v>hi.sun.v))hi.sun={v,h}; // przy podobnej szansie wygrywa środek dnia
   if(sea>0&&(!hi.sea||sea>hi.sea.v+.05))hi.sea={v:sea,h}}
@@ -217,10 +215,10 @@ function drawAnswer(){const m=viewMean(hour),H=$("head"),S=$("sub"),J=$("jumps")
  else if(z>top){H.textContent="Szczyty w chmurach";sub=`${W} dopiero od ok. ${z} m, a najwyższy szczyt w widoku ma ${top} m.`}
  else if(z<=low-150){H.textContent=`${W} od dolin po szczyty`;sub="Chmury nie powinny przeszkadzać na żadnej wysokości."}
  else{H.textContent=`${W} powyżej ok. ${z} m`;sub=""}
- if(!sub&&up.length){const n=up.length;sub=(n>3?`${up.slice(0,3).map(x=>x.p.name).join(", ")} i ${n-3} ${n-3===1?"inny szczyt":(n-3)%10>=2&&(n-3)%10<=4&&!((n-3)%100>=12&&(n-3)%100<=14)?"inne szczyty":"innych szczytów"}`:up.map(x=>x.p.name).join(", "))+" z przewagą słońca."}
+ if(!sub&&up.length){const n=up.length;sub=(n>3?`${up.slice(0,3).map(x=>x.p.name).join(", ")} i ${n-3} ${n-3===1?"inny szczyt":(n-3)%10>=2&&(n-3)%10<=4&&!((n-3)%100>=12&&(n-3)%100<=14)?"inne szczyty":"innych szczytów"}`:up.map(x=>x.p.name).join(", "))+(night?" z czystym niebem.":" z przewagą słońca.")}
  S.textContent=`${cap(when(hour))}. ${sub}`;
- const g=highlights(),add=(t,x)=>{if(!x)return;const b=el("button");b.append(el("span","",t),el("b","",cap(when(x.h))));b.setAttribute("aria-pressed",x.h===hour);b.onclick=()=>setHour(x.h);J.append(b)};
- add("Najwięcej słońca",g.sun);add("Morze chmur",g.sea)}
+ const g=highlights(),add=(t,x)=>{if(!x)return;const b=el("button"),h=Math.floor(x.h);b.append(el("span","",t),el("b","",dayName(h/24|0).split(" ")[0])," "+hm(x.h));b.setAttribute("aria-pressed",h===hour);b.onclick=()=>setHour(h);J.append(b)};
+ add("Dużo słońca",g.sun);add("Morze chmur",g.sea);add("Kolorowe niebo",g.sky)}
 
 /* ---------- słupek wysokości i ranking ---------- */
 let tab="alt";try{tab=localStorage.getItem("tab")||"alt"}catch(e){}
@@ -256,6 +254,7 @@ function drawTime(){const day=hour/24|0,D=$("days"),H=$("hours"),hadFocus=H.cont
   const nm=el("b"),[w1,w2]=dayName(d).split(" ");nm.append(w1);if(w2)nm.append(el("span",""," "+w2));b.append(nm,el("small","",m!=null?"do "+pct(m):""),i);b.title=m!=null?`Największa szansa na słońce w dzień dla ${who}: ${pct(m)}`:"Brak danych";b.setAttribute("aria-pressed",d===day);b.onclick=()=>setHour(d*24+(hour%24));D.append(b)}
  let a=24,z=0;for(let i=0;i<24;i++)if(isDay(day*24+i)){a=Math.min(a,i);z=Math.max(z,i)}if(a>z){a=0;z=23}a=Math.max(0,Math.min(a-2,hour%24));z=Math.min(23,Math.max(z+2,hour%24));
  for(let i=a;i<=z;i++){const h=day*24+i,v=focusAt(h),b=el("button",isDay(h)?"":"night",i);if(v!=null){b.style.background=css(v);if(v<.22)b.style.color="#fff"}b.title=`${i}:00`+(v!=null?`, szansa na słońce dla ${who}: ${pct(v)}`:"")+(isDay(h)?"":" (po zmroku: czyste niebo)");b.setAttribute("aria-label",b.title);b.setAttribute("aria-pressed",h===hour);b.onclick=()=>setHour(h);H.append(b)}
+ drawSky(day,a,z);
  if(hadFocus)H.querySelector("[aria-pressed=true]")?.focus()}
 function setHour(h){hour=clamp(h,0,DAYS*24-1);refresh()}
 addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("mbox").hidden)return toggleModels(false);if(/SELECT|INPUT/.test(e.target.tagName)||e.target.id==="map")return;if(e.key==="ArrowRight")setHour(hour+1);else if(e.key==="ArrowLeft")setHour(hour-1);else return;e.preventDefault()});
@@ -286,7 +285,7 @@ function drawModels(){const D=$("mdots"),U=$("mlist");D.replaceChildren();U.repl
 function toggleModels(on){$("mbox").hidden=!on;$("mbtn").setAttribute("aria-expanded",on);if(on)loadMeta();else $("mbtn").focus()}
 $("mbtn").onclick=()=>toggleModels($("mbox").hidden);$("mclose").onclick=()=>toggleModels(false);
 document.addEventListener("pointerdown",e=>{if(!$("mbox").hidden&&!$("models").contains(e.target)){$("mbox").hidden=true;$("mbtn").setAttribute("aria-expanded",false)}});
-$("mrefresh").onclick=()=>{loadMeta();ensure(true)};
+$("mrefresh").onclick=()=>{loadMeta();ensure(true);ensureSky(true)};
 
 /* ---------- przekrój ---------- */
 const cv=$("cv");let view=null;
@@ -311,10 +310,11 @@ function drawDrawer(){view=null;if(route)return drawRoute();if(!sel)return openD
  const n=near(ns),ly=layers(column(ns,hour),n.floor),t=interp(temps(n,hour),p.ele),w=interp(levelsOf(n,hour,l=>n.W[l]?.[hour],MODELS.gfs.w),p.ele),inv=inversion(n,hour);
  const per=el("span"),vs=Object.entries(o.per);for(const[m,v]of vs){const s=el("span","m"),i=el("i");i.style.background=css(v);s.append(i,`${MODELS[m].name} ${pct(v)}`);per.append(s)}
  const gap=Math.max(...vs.map(v=>v[1]))-Math.min(...vs.map(v=>v[1]));
- facts(["Kiedy",cap(when(hour))],["Warstwa chmur",ly.length?ly.map(l=>`${Math.max(l[0],Math.round(n.floor/50)*50)}–${l[1]>=(NZ-1)*STEP?"ponad 4800":l[1]} m`).join(", "):"brak do 4800 m"],t!=null&&["Temperatura",`${Math.round(t)}°C`],w!=null&&["Wiatr",`${Math.round(w)} km/h`],["Inwersja",inv?`${Math.round(inv.a/50)*50}–${Math.round(inv.b/50)*50} m, +${inv.d.toFixed(1).replace(".",",")}°C`:"brak wyraźnej"],[vs.length<2?"Model":gap>.4?"Modele się różnią, prognoza niepewna":"Modele są zgodne",per]);
+ const ls=localSun(p,hour/24|0);
+ facts(["Kiedy",cap(when(hour))],ls!==undefined&&["Słońce nad górami",ls?`${hm(ls.rise)}–${hm(ls.set)}`:"cały dzień zasłonięte"],["Warstwa chmur",ly.length?ly.map(l=>`${Math.max(l[0],Math.round(n.floor/50)*50)}–${l[1]>=(NZ-1)*STEP?"ponad 4800":l[1]} m`).join(", "):"brak do 4800 m"],t!=null&&["Temperatura",`${Math.round(t)}°C`],w!=null&&["Wiatr",`${Math.round(w)} km/h`],["Inwersja",inv?`${Math.round(inv.a/50)*50}–${Math.round(inv.b/50)*50} m, +${inv.d.toFixed(1).replace(".",",")}°C`:"brak wyraźnej"],[vs.length<2?"Model":gap>.4?"Modele się różnią, prognoza niepewna":"Modele są zgodne",per]);
  const cols=Array.from({length:DAYS*24},(_,h)=>column(ns,h)),V=field(cols,Math.max(0,Math.floor(n.floor/100)*100),Math.max(3000,Math.ceil((p.ele+700)/500)*500)),g=V.g;
  strip(V,cols.map((c,h)=>c?at(ns,p.ele,h).sun:null));
- for(let d=0;d<DAYS;d++){g.fillStyle="#17332c";if(d)g.fillRect(V.X(d*24),V.y0,1,V.y1-V.y0);g.textAlign="left";g.fillText(dayName(d),V.X(d*24)+3,V.y0-9);g.fillStyle="#51645e";g.textAlign="center";for(const q of[6,12,18])g.fillText(q,V.X(d*24+q+.5),V.y1+22)}
+ for(let d=0;d<DAYS;d++){const rs=riseSet(p.lat,p.lon,d);g.fillStyle="#f2a600";g.fillRect(V.X(rs.rise),V.y0-3,V.X(rs.set)-V.X(rs.rise),3);g.fillStyle="#17332c";if(d)g.fillRect(V.X(d*24),V.y0,1,V.y1-V.y0);g.textAlign="left";g.fillText(dayName(d),V.X(d*24)+3,V.y0-9);g.fillStyle="#51645e";g.textAlign="center";for(const q of[6,12,18])g.fillText(q,V.X(d*24+q+.5),V.y1+22)}
  g.fillStyle="#fff";g.fillRect(V.x0,V.Y(p.ele)-2,V.x1-V.x0,4);g.fillStyle="#a85400";g.fillRect(V.x0,V.Y(p.ele)-1,V.x1-V.x0,2);
  g.strokeStyle="#17332c";g.lineWidth=2;g.strokeRect(V.X(hour),V.y0,V.X(hour+1)-V.X(hour),V.y1-V.y0+13);
  view={V,tip:(i,z)=>cols[i]?`${when(i)}\nchmury na ${Math.round(z/50)*50} m: ${pct(zi(cols[i],z))}\nsłońce na ${Math.round(p.ele)} m: ${pct(at(ns,p.ele,i).sun)}`:when(i)+"\nbrak danych",click:i=>setHour(i)}}

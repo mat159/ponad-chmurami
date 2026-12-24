@@ -6,6 +6,7 @@ Mapa, która pokazuje, gdzie w górach szczyty wystają ponad chmury i jest szan
 - **Mapa:** szansa na słońce policzona dla wysokości terenu, z obrazem satelitarnym do porównania.
 - **Słupek wysokości i ranking:** które szczyty są nad warstwą chmur, a które w niej.
 - **Przekrój:** chmury, inwersja, temperatura i wiatr dla dowolnego miejsca.
+- **Wschody i zachody:** godziny, moment zniknięcia Słońca za górami w wybranym miejscu i szansa na kolorowe niebo.
 - **Trasa GPX:** eksport z mapy.com pokazany według godziny dojścia do każdego odcinka. Plik nie opuszcza przeglądarki.
 
 ## Uruchomienie
@@ -45,6 +46,12 @@ Darmowe Open-Meteo pozwala na 600 zapytań na minutę, 5000 na godzinę i 10 000
 Dla każdego modelu (ICON-EU, UKMO Global, ARPEGE Europe, GFS) aplikacja odczytuje zachmurzenie na kolejnych wysokościach, dopasowuje je do zachmurzenia niskiego i średniego podawanego przez model, a potem sprawdza, ile chmur jest nad danym punktem. Wynik to średnia z włączonych modeli.
 
 To oszacowanie, a nie sprawdzone statystycznie prawdopodobieństwo. Granica chmur może się przesunąć o 200–300 m, a cienkie mgły w dolinach modele czasem pomijają. Przed wyjściem sprawdź kamery i ostrzeżenia.
+
+## Kolorowe niebo
+
+Barwy pojawiają się, gdy światło zza horyzontu pada od spodu na chmury wysokie i średnie. Aplikacja sprawdza trzy rzeczy: czy nad wybranym miejscem są takie chmury (najlepiej 30–65% nieba), czy 80, 180 i 300 km w stronę Słońca jest przejaśnienie oraz czy niskie chmury nie zasłaniają widoku na tej wysokości. To reguła przybliżona, nieporównana z rzeczywistymi zachodami. Nie uwzględnia pyłu ani wilgotności.
+
+Godzina „tu Słońce znika” wynika z modelu terenu do 200 km wokół miejsca i może się różnić o kilka minut, bo drobne granie są w nim wygładzone.
 
 ## Źródła
 
