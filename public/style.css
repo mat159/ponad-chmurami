@@ -95,6 +95,7 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 #days button:hover{background:var(--snow)}
 #days b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
 #days small{font-size:13px;font-variant-numeric:tabular-nums;opacity:.8}
+#days .short{display:none}#days .date{grid-column:1/-1;font-size:13px;font-variant-numeric:tabular-nums;opacity:.8}
 #days i{grid-column:1/-1;height:6px;border-radius:2px;background:#e9efed}
 #days button[aria-pressed=true]{background:var(--fir);border-color:var(--fir);color:#fff}
 #sky{min-height:55px;display:flex;justify-content:space-between;gap:16px;margin:9px 0 6px}
@@ -182,7 +183,7 @@ dialog h2{font:700 25px/1.1 var(--cond)}dialog h3{font-size:15px;font-weight:600
  #mapwrap{order:3;flex:none;height:56vh}#drawer{order:4}#panel{order:5;flex:none;margin-top:8px}
  #models{order:6;position:relative}
  #alt{height:440px;flex:none}#list{overflow:visible}
- #days{gap:4px}#days button{padding:4px 6px 6px}#days small,#days b span{display:none}
+ #days{gap:4px}#days button{padding:4px 6px 6px}#days small,#days .long{display:none}#days .short{display:inline}#days .date{font-size:11px;letter-spacing:-.01em}
  #hours button{height:34px;font-size:14px}
  #sky{min-height:0;gap:8px;margin:7px 0 5px}#sky .v{display:block;font-size:13px}#sky small{display:none}#sky b{margin:0}#sky button{gap:7px}
  #mbox{bottom:62px;max-height:75vh}
@@ -192,7 +193,7 @@ dialog h2{font:700 25px/1.1 var(--cond)}dialog h3{font-size:15px;font-weight:600
  #ctable,#ctable tbody,#ctable tr{display:block}#ctable thead{display:none}
  #ctable tbody tr{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:7px 0}#ctable tbody th{grid-column:1/-1}#ctable tbody th small{display:inline;margin-left:7px}
  #ctable td{display:block;padding:0 1px}#ctable td button{padding:4px 3px}#ctable td b{font-size:13px;white-space:normal}#ctable td small{font-size:12px;overflow-wrap:anywhere}
- .d{display:block}.wide{display:none}
+ .d{display:block;white-space:pre-line}td>.d{padding:4px 3px 0 6px}.wide{display:none}
  .cfoot{flex-wrap:wrap}.cfoot p{flex:1 0 100%}
 }
 @media(prefers-reduced-motion:reduce){#mrefresh.busy svg{animation-duration:4s}}

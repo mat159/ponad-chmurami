@@ -31,7 +31,7 @@ function getW(n,h){
   curve(lv.map(i=>[H(i),w.s[i][h]*Math.sin(w.d[i][h]*RAD)]),tmp,0);for(let i=0;i<NZ;i++)L.u[i]+=tmp[i];
   curve(lv.map(i=>[H(i),w.s[i][h]*Math.cos(w.d[i][h]*RAD)]),tmp,0);for(let i=0;i<NZ;i++)L.v[i]+=tmp[i];
   const a=w.r?.[r]??w.r?.[h],b=w.p?.[r]??w.p?.[h];if(a!=null){pr+=a;rn++}if(b!=null){pp+=b;pn++}L.per[m]={t,s,pr:a??null}}
- if(!k||!rn)L=null;else{for(let i=0;i<NZ;i++){L.t[i]/=k;L.s[i]/=k;L.hi[i]=k>=4?sec[i]:top[i];L.ch[i]=windChill(L.t[i],L.s[i])}L.pr.fill(pr/rn);L.pp.fill(pn?pp/pn:0)}
+ if(!k||!rn)L=null;else{for(let i=0;i<NZ;i++){L.t[i]/=k;L.s[i]/=k;L.hi[i]=k>=4?sec[i]:top[i];L.ch[i]=windChill(L.t[i],L.s[i])}L.pr.fill(pr/rn);L.pp.fill(pn?pp/pn:NaN)} // NaN: żaden włączony model nie podaje szansy
  if(wlut.size>4000)wlut.clear();wlut.set(key,L);return L}
 function wAt(ns,z,h,per){if(!ns)return null;const o={};for(const k of WK)o[k]=0;if(per)o.per={};
  for(const[n,w]of ns){const L=getW(n,h);if(!L)return null;for(const k of WK)o[k]+=w*zi(L[k],z);
@@ -45,7 +45,7 @@ function viewMeanW(h){const o={};for(const k of WK)o[k]=new Float32Array(NZ);let
 /* ---------- ocena według limitów użytkownika: 0 dobrze, 1 na granicy, 2 poza limitem ---------- */
 const lim=settings.lim;
 const kWind=(s,hi)=>s>lim.wind?2:s>.8*lim.wind||hi>lim.wind?1:0,kChill=c=>c<lim.chill?2:c<lim.chill+3?1:0,
- kRain=(r,p)=>r>lim.rain?2:r>.5*lim.rain||p>=50&&lim.rain<=1?1:0,kSun=s=>lim.sun&&s!=null&&s<lim.sun/100?1:0; // brak słońca nie jest groźny, więc nigdy nie daje „poza limitem”
+ kRain=(r,p)=>r>lim.rain?2:r>.5*lim.rain||p>=50?1:0,kSun=s=>lim.sun&&s!=null&&s<lim.sun/100?1:0; // brak słońca nie jest groźny, więc nigdy nie daje „poza limitem”
 const kAll=(w,s)=>Math.max(kWind(w.s,w.hi),kChill(w.ch),kRain(w.pr,w.pp),kSun(s));
 const KTXT=["dobrze","na granicy","poza limitem"],KSYM=["✓","!","×"],KRGB=[[63,158,120],[243,199,79],[166,58,44]];
 function why(x){const w=x.w,r=[],kw=kWind(w.s,w.hi),kc=kChill(w.ch),kr=kRain(w.pr,w.pp),ks=kSun(x.sun);
@@ -61,7 +61,9 @@ const toCss=c=>`rgb(${c.map(Math.round)})`,ink=c=>c[0]*.3+c[1]*.59+c[2]*.11<135?
 const num=v=>String(Math.round(v)||0).replace("-","−"),deg=v=>num(v)+"°C",mm=v=>v.toFixed(1).replace(".",",")+" mm";
 const wet=t=>t<=0?"śnieg":t>=2?"deszcz":"deszcz ze śniegiem";
 const COMPASS=["płn.","płn.-wsch.","wsch.","płd.-wsch.","płd.","płd.-zach.","zach.","płn.-zach."],from=w=>(Math.atan2(w.u,w.v)/RAD+360)%360,compass=w=>COMPASS[Math.round(from(w)/45)%8];
-const wetTxt=w=>(w.pr<.05?"sucho":`${wet(w.t)} ${mm(w.pr)}`)+`, szansa ${Math.round(w.pp)}%`;
+const maxPp=ws=>{const v=ws.map(w=>w.pp).filter(Number.isFinite);return v.length?Math.max(...v):NaN};
+const chance=(p,pre="")=>Number.isFinite(p)?`szansa ${pre}${Math.round(p)}%`:"szansa nieznana";
+const wetTxt=w=>(w.pr<.05?"sucho":`${wet(w.t)} ${mm(w.pr)}`)+`, ${chance(w.pp)}`;
 
 /* ---------- wartość wybranej warstwy w miejscu i godzinie ---------- */
 function val(ns,z,h,la=layer,per){ // good: im więcej, tym lepiej
@@ -70,10 +72,10 @@ function val(ns,z,h,la=layer,per){ // good: im więcej, tym lepiej
  w=wAt(ns,z,h,per);if(!w)return null;
  if(la==="temp")return{v:w.t,good:w.t,rgb:scale(SC.temp,w.t),txt:deg(w.t),sh:num(w.t)+"°",w};
  if(la==="wind")return{v:w.s,good:-w.s,rgb:scale(SC.wind,w.s),txt:Math.round(w.s)+" km/h",sh:String(Math.round(w.s)),w};
- if(la==="rain")return{v:w.pr,good:-w.pr-w.pp/1e3,rgb:scale(SC.rain,w.pr),txt:w.pr<.05?"sucho":mm(w.pr),sh:w.pr<.05?"0":w.pr.toFixed(1).replace(".",","),w};
+ if(la==="rain")return{v:w.pr,good:-w.pr-(w.pp||0)/1e3,rgb:scale(SC.rain,w.pr),txt:w.pr<.05?"sucho":mm(w.pr),sh:w.pr<.05?"0":w.pr.toFixed(1).replace(".",","),w};
  const sun=isDay(h,ns[0][0].lat,ns[0][0].lon)?o.sun:null,k=kAll(w,sun);
  return{v:k,k,sun,good:-10*k+(sun??0)-w.s/200,rgb:KRGB[k],txt:KSYM[k],sh:KSYM[k],o,w}}
-const say_=x=>layer==="sun"?situation(x.o):layer==="temp"?`Odczuwalna ${deg(x.w.ch)}`:layer==="wind"?`Kierunek ${compass(x.w)}, odczuwalna ${deg(x.w.ch)}`:layer==="rain"?cap(x.w.pr<.05?`szansa opadów ${Math.round(x.w.pp)}%`:`${wet(x.w.t)}, szansa ${Math.round(x.w.pp)}%`):x.k?cap(why(x).slice(0,2).map(r=>r[2]).join(", ")):x.sun!=null?`W granicach limitów, słońce ${pct(x.sun)}`:"W granicach limitów";
+const say_=x=>layer==="sun"?situation(x.o):layer==="temp"?`Odczuwalna ${deg(x.w.ch)}`:layer==="wind"?`Kierunek ${compass(x.w)}, odczuwalna ${deg(x.w.ch)}`:layer==="rain"?cap((x.w.pr<.05?"":wet(x.w.t)+", ")+chance(x.w.pp)):x.k?cap(why(x).slice(0,2).map(r=>r[2]).join(", ")):x.sun!=null?`W granicach limitów, słońce ${pct(x.sun)}`:"W granicach limitów";
 const layerCol=(ns,h)=>layer==="temp"?columnW(ns,h,"t"):layer==="wind"?columnW(ns,h,"s"):column(ns,h);
 const layerPx=(c,z)=>layer==="temp"?scale(SC.temp,zi(c,z)):layer==="wind"?scale(SC.wind,zi(c,z)):cl(zi(c,z));
 function dayRun(ns,p,d){ // godziny dzienne: ile dobrych i najdłuższy ciąg
@@ -81,7 +83,7 @@ function dayRun(ns,p,d){ // godziny dzienne: ile dobrych i najdłuższy ciąg
  const run=q=>{let b=null,s=-1;hs.forEach(({x},i)=>{if(x.k<=q){if(s<0)s=i;if(!b||i-s>b[1]-b[0])b=[s,i]}else s=-1});return b&&{a:hs[b[0]].h%24,b:hs[b[1]].h%24+1}};
  return{hs,good:hs.filter(q=>q.x.k===0).length,mid:hs.filter(q=>q.x.k===1).length,g:run(0),m:run(1)}}
 function dayWhy(hs){ // główna przeszkoda dnia: najpoważniejsza, potem najczęstsza, z najgorszą wartością
- const T={};for(const{x}of hs)for(const r of why(x)){const t=T[r[1]]??={k:0,n:0};t.n+=r[0];const bad={wiatr:Math.max(x.w.s,x.w.hi*.8),zimno:-x.w.ch,opady:x.w.pr*100+x.w.pp/100,chmury:-(x.sun??1)}[r[1]];if(r[0]>t.k||r[0]===t.k&&bad>t.bad){t.bad=bad;t.txt=r[2]}t.k=Math.max(t.k,r[0])}
+ const T={};for(const{x}of hs)for(const r of why(x)){const t=T[r[1]]??={k:0,n:0};t.n+=r[0];const bad={wiatr:Math.max(x.w.s,x.w.hi*.8),zimno:-x.w.ch,opady:x.w.pr*100+(x.w.pp||0)/100,chmury:-(x.sun??1)}[r[1]];if(r[0]>t.k||r[0]===t.k&&bad>t.bad){t.bad=bad;t.txt=r[2]}t.k=Math.max(t.k,r[0])}
  return Object.values(T).sort((a,b)=>b.k-a.k||b.n-a.n)[0]?.txt||""}
 function bestText(p,day){const ns=around(p.lat,p.lon);if(!ns)return"";
  if(layer==="sun"){const w=bestWindow(p,day);return w?w.v>=.3?`najlepiej ${w.h}–${w.h+3} (${pct(w.v)})`:"cały dzień słabo":""}
@@ -111,7 +113,7 @@ function layerAnswer(H,S,jump){
  else if(layer==="wind"){X.sort((a,b)=>b.x.v-a.x.v);const a=X[0],b=X[X.length-1];H.textContent=`Na szczytach wiatr do ${Math.round(a.x.v)} km/h`;
   s=`Najsilniej: ${a.p.name}, kierunek ${compass(a.x.w)} Najsłabiej: ${b.p.name}, ${b.x.txt}. Porywy będą silniejsze.`}
  else if(layer==="rain"){const r=mx(w=>w.pr),z=line(1);H.textContent=r<.05?"Sucho na szczytach":z==null?"Śnieg na każdej wysokości":z>top?"Deszcz po szczyty":`Śnieg powyżej ok. ${z} m`;
-  s=(r<.05?"":`Do ${mm(r)} na godzinę. `)+`Szansa opadów do ${Math.round(mx(w=>w.pp))}%.`}
+  s=(r<.05?"":`Do ${mm(r)} na godzinę. `)+cap(chance(maxPp(W),"do "))+"."}
  else{const g=X.filter(q=>!q.x.k).length,m=X.filter(q=>q.x.k===1).length,n=X.length;H.textContent=g===n?"Dobre warunki na szczytach":g?`Dobre warunki na ${g} z ${n} szczytów`:m?"Warunki na granicy":"Szczyty poza Twoimi limitami";
   const t=dayWhy(X.map(q=>({x:q.x})));s=g===n?"Wszystko w granicach Twoich limitów.":`Główna przeszkoda: ${t}.`}
  S.textContent=`${cap(when(hour))}. ${s}`;
@@ -158,9 +160,9 @@ function drawCompare(msg){const T=$("ctable"),X=$("chead");T.replaceChildren();$
  X.textContent=msg||(refBusy?"Odświeżam prognozę pasm…":best?`Najlepiej: ${best.r.r[0]}, ${dayName(best.d).toLowerCase()}, dobrze od ${best.x.g.a} do ${best.x.g.b}.`:"Żadne pasmo nie mieści się w Twoich limitach. Sprawdź, co przeszkadza, albo zmień limity.");
  const h=el("tr");h.append(el("th","","Pasmo i szczyt odniesienia"));for(let d=0;d<DAYS;d++)h.append(el("th","",dayName(d)));const H=el("thead");H.append(h);const B=el("tbody");T.append(H,B);
  for(const{r,i,p,d:D}of rows){const tr=el("tr"),th=el("th","",r[0]);th.scope="row";th.append(el("small","",`${p.name}, ${p.ele} m`));tr.append(th);
-  D.forEach((x,d)=>{const td=el("td");tr.append(td);if(!x.hs.length){td.append(el("span","past",d?"brak danych":"już po dniu"));return}
+  D.forEach((x,d)=>{const td=el("td");tr.append(td);const dd=el("span","d",dayDate(d).replace(" ","\n"));if(!x.hs.length){td.append(dd,el("span","past",d?"brak danych":"już po dniu"));return}
    const b=el("button",best&&best.r.i===i&&best.d===d?"best":""),k=x.good?0:x.mid?1:2,s=el("i"),n=x.hs.length;s.style.background=`linear-gradient(90deg,${x.hs.map((y,q)=>`${toCss(y.x.rgb)} ${q/n*100}% ${(q+1)/n*100}%`)})`;
-   const w=dayWhy(k===1?x.hs.filter(y=>y.x.k===1):x.hs),t=el("b","",KSYM[k]+" "),sm=el("small","",k?w.replace("odczuwalna","odczu\u00ADwalna"):`${x.g.a}–${x.g.b}`);if(k)t.append(KTXT[k]);else{t.append(el("span","wide","dobrze "),x.good+" h");sm.append(el("span","wide",", słońce do "+pct(Math.max(...x.hs.map(y=>y.x.sun??0)))))}b.append(el("span","d",dayName(d).split(" ")[0]),s,t,sm);
+   const w=dayWhy(k===1?x.hs.filter(y=>y.x.k===1):x.hs),t=el("b","",KSYM[k]+" "),sm=el("small","",k?w.replace("odczuwalna","odczu\u00ADwalna"):`${x.g.a}–${x.g.b}`);if(k)t.append(KTXT[k]);else{t.append(el("span","wide","dobrze "),x.good+" h");sm.append(el("span","wide",", słońce do "+pct(Math.max(...x.hs.map(y=>y.x.sun??0)))))}b.append(dd,s,t,sm);
    b.title=`${r[0]}, ${dayName(d)}: ${k?w:`dobrze ${x.good} h`}. Pokaż na mapie.`;b.setAttribute("aria-label",b.title);
    b.onclick=()=>{$("compare").close();layer="all";hour=d*24+(x.g||x.m||{a:clamp(12,x.hs[0].h%24,23)}).a;goRegion(i);refresh();ensure()};td.append(b)});B.append(tr)}}
 function setupCompare(){$("cbtn").onclick=()=>{$("compare").showModal();ensureRefs()};$("cclose").onclick=()=>$("compare").close();$("crefresh").onclick=()=>ensureRefs(true)}
