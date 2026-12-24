@@ -12,7 +12,7 @@ function load(now,respond){
   fetch:async u=>{urls.push(u);return new Response(JSON.stringify(respond(new URL(u,"http://x/").searchParams)),{status:200})}};
  vm.createContext(ctx);const app=read("app.js");
  vm.runInContext([read("sky.js"),read("layers.js"),cut(app,"","/* ---------- mapa ---------- */"),cut(app,"const fmtDay=","/* ---------- odpowiedź"),
-  "globalThis.X={MODELS,nodes,off_,nk,around,getModel,wxVars,wxNode,wAt,wetTxt,chance,maxPp,kRain,lim,when,dayName,dayDate,setLayerName:l=>layer=l}"].join("\n"),ctx);
+  "globalThis.X={MODELS,nodes,off_,nk,around,getModel,wxVars,wxNode,wAt,wetTxt,chance,maxPp,kRain,lim,when,dayName,dayDate,layers,sunLine,deg,kmh,mm,pct,dry,compassDeg,setLayerName:l=>layer=l}"].join("\n"),ctx);
  return{...ctx.X,urls,T}}
 
 const hours=(day,n=120)=>Array.from({length:n},(_,h)=>new Date(Date.parse(day)+h*36e5).toISOString().slice(0,16));
@@ -52,12 +52,12 @@ function weather(x,rain,prob){ // jeden węzeł, te same wartości we wszystkich
  n.w=x.wxNode(rs,Object.keys(x.MODELS),0,{exp:x.T+6e6});return[[n,1]]}
 test("sam ARPEGE: szansa nieznana, a nie 0%",()=>{
  const x=load(NOON),ns=weather(x,3,90);for(const m in x.MODELS)if(m!=="arp")x.off_.add(m);
- const w=x.wAt(ns,1600,12);assert.equal(x.wetTxt(w),"śnieg 3,0 mm, szansa nieznana");assert.equal(x.kRain(w.pr,w.pp),2);assert.equal(x.kRain(0,w.pp),0)});
+ const w=x.wAt(ns,1600,12);assert.equal(x.wetTxt(w),"śnieg 3,00 mm, szansa nieznana");assert.equal(x.kRain(w.pr,w.pp),2);assert.equal(x.kRain(0,w.pp),0)});
 test("z pozostałymi modelami szansa jest średnią z tych, które ją podają",()=>{
- let x=load(NOON);assert.equal(x.wetTxt(x.wAt(weather(x,3,90),1600,12)),"śnieg 3,0 mm, szansa 90%");
- x=load(NOON);assert.equal(x.wetTxt(x.wAt(weather(x,0,0),1600,12)),"sucho, szansa 0%")});
+ let x=load(NOON);assert.equal(x.wetTxt(x.wAt(weather(x,3,90),1600,12)),"śnieg 3,00 mm, szansa 90,0%");
+ x=load(NOON);assert.equal(x.wetTxt(x.wAt(weather(x,0,0),1600,12)),"sucho, szansa 0,0%")});
 test("największa szansa pomija braki",()=>{
- const x=load(NOON);assert.equal(x.maxPp([{pp:NaN},{pp:40}]),40);assert.equal(x.chance(x.maxPp([{pp:NaN}]),"do "),"szansa nieznana");assert.equal(x.chance(40,"do "),"szansa do 40%")});
+ const x=load(NOON);assert.equal(x.maxPp([{pp:NaN},{pp:40}]),40);assert.equal(x.chance(x.maxPp([{pp:NaN}]),"do "),"szansa nieznana");assert.equal(x.chance(40,"do "),"szansa do 40,0%")});
 
 /* ---------- 4. ostrzeżenie o opadach ---------- */
 test("szansa od 50% daje „na granicy” przy każdym limicie",()=>{
@@ -67,3 +67,13 @@ test("szansa od 50% daje „na granicy” przy każdym limicie",()=>{
 test("każdy dzień ma dzień tygodnia i datę",()=>{
  const x=load(NOON);assert.deepEqual([0,1,2,3,4].map(d=>x.dayName(d)),["Dziś, czw. 24.12","Jutro, pt. 25.12","sob. 26.12","niedz. 27.12","pon. 28.12"]);
  assert.equal(x.when(10),"dziś, czwartek 24.12, 10:00");assert.equal(x.when(58),"sobota 26.12, 10:00")});
+
+/* ---------- dokładność liczb ---------- */
+test("liczby mają miejsca po przecinku, bez minus zera",()=>{
+ const x=load(NOON);assert.equal(x.deg(-3.26),"−3,3°C");assert.equal(x.deg(-.04),"0,0°C");assert.equal(x.kmh(37.42),"37,4 km/h");assert.equal(x.mm(.034),"0,03 mm");assert.equal(x.pct(.9237),"92,4%");
+ assert.equal(x.wetTxt({pr:.03,pp:12.5,t:-2}),"sucho (0,03 mm), szansa 12,5%");assert.equal(x.compassDeg({u:-1,v:0}),"zach. (270°)")});
+test("granice chmur i słońca są liczone między poziomami co 50 m",()=>{
+ const x=load(NOON),c=new Float32Array(98);c.fill(1,20,25);c[19]=.25;c[25]=.25; // 950 m: 25%, 1000 m: 100%, 1200 m: 100%, 1250 m: 25%
+ assert.deepEqual(Array.from(x.layers(c,500),r=>[...r]),[[970,1230]]);const s=new Float32Array(98).fill(1);s.fill(0,0,24);s[24]=.3;s[25]=.55;assert.equal(x.sunLine({sun:s}),1240);assert.equal(x.sunLine({sun:new Float32Array(98)}),null)});
+test("warstwa chmur od dna doliny zaczyna się na wysokości doliny",()=>{
+ const x=load(NOON),c=new Float32Array(98).fill(1);c.fill(0,20);assert.deepEqual(Array.from(x.layers(c,512),r=>[...r]),[[512,980]])});

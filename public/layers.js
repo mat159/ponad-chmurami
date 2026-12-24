@@ -1,6 +1,7 @@
 "use strict";
 /* Warstwy: temperatura, wiatr, opady i ocena ogólna. Ładowany przed app.js, korzysta z jego funkcji dopiero po starcie. */
 const LAYERS={sun:"Słońce",temp:"Temperatura",wind:"Wiatr",rain:"Opady",all:"Ogółem"};
+const ICONS={sun:"M10 13.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM10 1.5v2M10 16.5v2M1.5 10h2M16.5 10h2M4 4l1.4 1.4M14.6 14.6 16 16M4 16l1.4-1.4M14.6 5.4 16 4",temp:"M8 11.5V4a2 2 0 0 1 4 0v7.5a3.6 3.6 0 1 1-4 0zM10 8v6",wind:"M2 8h9.5a2.5 2.5 0 1 0-2.4-3.2M2 12h13a2.3 2.3 0 1 1-2.2 3",rain:"M10 2.5s5 5.6 5 9a5 5 0 0 1-10 0c0-3.4 5-9 5-9z",all:"M3 10.5 8 15.5 17 5"};
 const LIM0={wind:50,chill:-15,rain:.5,sun:50},HOME0="Karkonosze i okolice";
 const settings={region:HOME0,layer:"sun",view:null,lim:{...LIM0}};
 try{const s=JSON.parse(localStorage.getItem("ustawienia")||"null");if(s){for(const k in LIM0)if(typeof s.lim?.[k]==="number")settings.lim[k]=s.lim[k];if(LAYERS[s.layer])settings.layer=s.layer;if(typeof s.region==="string")settings.region=s.region;if(Array.isArray(s.view)&&s.view.length===3&&s.view.every(Number.isFinite))settings.view=s.view}}catch(e){}
@@ -49,33 +50,33 @@ const kWind=(s,hi)=>s>lim.wind?2:s>.8*lim.wind||hi>lim.wind?1:0,kChill=c=>c<lim.
 const kAll=(w,s)=>Math.max(kWind(w.s,w.hi),kChill(w.ch),kRain(w.pr,w.pp),kSun(s));
 const KTXT=["dobrze","na granicy","poza limitem"],KSYM=["✓","!","×"],KRGB=[[63,158,120],[243,199,79],[166,58,44]];
 function why(x){const w=x.w,r=[],kw=kWind(w.s,w.hi),kc=kChill(w.ch),kr=kRain(w.pr,w.pp),ks=kSun(x.sun);
- if(kw)r.push([kw,"wiatr",kw===1&&w.s<=.8*lim.wind?`w części modeli wiatr ${Math.round(w.hi)} km/h`:`wiatr ${Math.round(w.s)} km/h`]);
+ if(kw)r.push([kw,"wiatr",kw===1&&w.s<=.8*lim.wind?`w części modeli wiatr ${kmh(w.hi)}`:`wiatr ${kmh(w.s)}`]);
  if(kc)r.push([kc,"zimno",`odczuwalna ${deg(w.ch)}`]);
- if(kr)r.push([kr,"opady",w.pr>.5*lim.rain&&w.pr>=.05?`${wet(w.t)} ${mm(w.pr)}/h`:`szansa opadów ${Math.round(w.pp)}%`]);
+ if(kr)r.push([kr,"opady",w.pr>.5*lim.rain&&w.pr>=.05?`${wet(w.t)} ${mm(w.pr)}/h`:`szansa opadów ${num(w.pp)}%`]);
  if(ks)r.push([ks,"chmury",`słońce tylko ${pct(x.sun)}`]);return r.sort((a,b)=>b[0]-a[0])}
 
 /* ---------- barwy i zapis ---------- */
 const scale=(S,v)=>{if(v<=S[0][0])return S[0][1];for(let i=1;i<S.length;i++)if(v<=S[i][0]){const a=S[i-1],b=S[i],f=(v-a[0])/(b[0]-a[0]);return[0,1,2].map(q=>a[1][q]+(b[1][q]-a[1][q])*f)}return S[S.length-1][1]};
 const SC={temp:[[-20,[36,74,143]],[-10,[98,146,204]],[0,[233,235,233]],[12,[232,152,112]],[25,[168,48,38]]],wind:[[0,[240,239,245]],[30,[180,168,215]],[60,[110,82,164]],[90,[54,30,96]]],rain:[[0,[240,243,241]],[.1,[203,223,236]],[1,[96,155,203]],[4,[24,74,134]]]};
 const toCss=c=>`rgb(${c.map(Math.round)})`,ink=c=>c[0]*.3+c[1]*.59+c[2]*.11<135?"#fff":"";
-const num=v=>String(Math.round(v)||0).replace("-","−"),deg=v=>num(v)+"°C",mm=v=>v.toFixed(1).replace(".",",")+" mm";
+const dec=(v,n)=>{const s=v.toFixed(n);return(+s?s:s.replace("-","")).replace("-","−").replace(".",",")},num=v=>dec(v,1),deg=v=>num(v)+"°C",kmh=v=>num(v)+" km/h",mm=v=>dec(v,2)+" mm"; // jedno miejsce po przecinku, opady dwa
 const wet=t=>t<=0?"śnieg":t>=2?"deszcz":"deszcz ze śniegiem";
-const COMPASS=["płn.","płn.-wsch.","wsch.","płd.-wsch.","płd.","płd.-zach.","zach.","płn.-zach."],from=w=>(Math.atan2(w.u,w.v)/RAD+360)%360,compass=w=>COMPASS[Math.round(from(w)/45)%8];
+const COMPASS=["płn.","płn.-wsch.","wsch.","płd.-wsch.","płd.","płd.-zach.","zach.","płn.-zach."],from=w=>(Math.atan2(w.u,w.v)/RAD+360)%360,compass=w=>COMPASS[Math.round(from(w)/45)%8],compassDeg=w=>`${compass(w)} (${Math.round(from(w))%360}°)`;
 const maxPp=ws=>{const v=ws.map(w=>w.pp).filter(Number.isFinite);return v.length?Math.max(...v):NaN};
-const chance=(p,pre="")=>Number.isFinite(p)?`szansa ${pre}${Math.round(p)}%`:"szansa nieznana";
-const wetTxt=w=>(w.pr<.05?"sucho":`${wet(w.t)} ${mm(w.pr)}`)+`, ${chance(w.pp)}`;
+const chance=(p,pre="")=>Number.isFinite(p)?`szansa ${pre}${num(p)}%`:"szansa nieznana";
+const dry=r=>r<.005?"sucho":mm(r),wetTxt=w=>(w.pr<.005?"sucho":w.pr<.05?`sucho (${mm(w.pr)})`:`${wet(w.t)} ${mm(w.pr)}`)+`, ${chance(w.pp)}`;
 
 /* ---------- wartość wybranej warstwy w miejscu i godzinie ---------- */
 function val(ns,z,h,la=layer,per){ // good: im więcej, tym lepiej
  if(!ns)return null;let o=null,w=null;if(la==="sun"||la==="all"){o=at(ns,z,h);if(!o)return null}
- if(la==="sun")return{v:o.sun,good:o.sun,rgb:rgb(o.sun),txt:pct(o.sun),sh:pct(o.sun),o};
+ if(la==="sun")return{v:o.sun,good:o.sun,rgb:rgb(o.sun),txt:pct(o.sun),sh:pct(o.sun),lo:o.sun>=.9995?"100":num(o.sun*100),o};
  w=wAt(ns,z,h,per);if(!w)return null;
- if(la==="temp")return{v:w.t,good:w.t,rgb:scale(SC.temp,w.t),txt:deg(w.t),sh:num(w.t)+"°",w};
- if(la==="wind")return{v:w.s,good:-w.s,rgb:scale(SC.wind,w.s),txt:Math.round(w.s)+" km/h",sh:String(Math.round(w.s)),w};
- if(la==="rain")return{v:w.pr,good:-w.pr-(w.pp||0)/1e3,rgb:scale(SC.rain,w.pr),txt:w.pr<.05?"sucho":mm(w.pr),sh:w.pr<.05?"0":w.pr.toFixed(1).replace(".",","),w};
+ if(la==="temp")return{v:w.t,good:w.t,rgb:scale(SC.temp,w.t),txt:deg(w.t),sh:num(w.t)+"°",lo:num(w.t),w};
+ if(la==="wind")return{v:w.s,good:-w.s,rgb:scale(SC.wind,w.s),txt:kmh(w.s),sh:num(w.s),w};
+ if(la==="rain")return{v:w.pr,good:-w.pr-(w.pp||0)/1e3,rgb:scale(SC.rain,w.pr),txt:dry(w.pr),sh:w.pr<.005?"0":dec(w.pr,2),w};
  const sun=isDay(h,ns[0][0].lat,ns[0][0].lon)?o.sun:null,k=kAll(w,sun);
  return{v:k,k,sun,good:-10*k+(sun??0)-w.s/200,rgb:KRGB[k],txt:KSYM[k],sh:KSYM[k],o,w}}
-const say_=x=>layer==="sun"?situation(x.o):layer==="temp"?`Odczuwalna ${deg(x.w.ch)}`:layer==="wind"?`Kierunek ${compass(x.w)}, odczuwalna ${deg(x.w.ch)}`:layer==="rain"?cap((x.w.pr<.05?"":wet(x.w.t)+", ")+chance(x.w.pp)):x.k?cap(why(x).slice(0,2).map(r=>r[2]).join(", ")):x.sun!=null?`W granicach limitów, słońce ${pct(x.sun)}`:"W granicach limitów";
+const say_=x=>layer==="sun"?situation(x.o):layer==="temp"?`Odczuwalna ${deg(x.w.ch)}`:layer==="wind"?`Kierunek ${compassDeg(x.w)}, odczuwalna ${deg(x.w.ch)}`:layer==="rain"?cap((x.w.pr<.05?"":wet(x.w.t)+", ")+chance(x.w.pp)):x.k?cap(why(x).slice(0,2).map(r=>r[2]).join(", ")):x.sun!=null?`W granicach limitów, słońce ${pct(x.sun)}`:"W granicach limitów";
 const layerCol=(ns,h)=>layer==="temp"?columnW(ns,h,"t"):layer==="wind"?columnW(ns,h,"s"):column(ns,h);
 const layerPx=(c,z)=>layer==="temp"?scale(SC.temp,zi(c,z)):layer==="wind"?scale(SC.wind,zi(c,z)):cl(zi(c,z));
 function dayRun(ns,p,d){ // godziny dzienne: ile dobrych i najdłuższy ciąg
@@ -89,12 +90,12 @@ function bestText(p,day){const ns=around(p.lat,p.lon);if(!ns)return"";
  if(layer==="sun"){const w=bestWindow(p,day);return w?w.v>=.3?`najlepiej ${w.h}–${w.h+3} (${pct(w.v)})`:"cały dzień słabo":""}
  if(layer==="all"){const r=dayRun(ns,p,day);return!r.hs.length?"":r.g?`dobrze ${r.g.a}–${r.g.b}`:r.m?`na granicy ${r.m.a}–${r.m.b}`:"cały dzień poza limitem"}
  const v=[];for(let h=day*24;h<day*24+24;h++)if(isDay(h,p.lat,p.lon)){const x=val(ns,p.ele,h);if(x)v.push([h%24,x.v])}if(v.length<3)return"";
- if(layer==="rain"){const s=v.reduce((a,x)=>a+x[1],0);return s<.1?"w dzień sucho":`w dzień ${mm(s)}`}
+ if(layer==="rain"){const s=v.reduce((a,x)=>a+x[1],0);return s<.005?"w dzień sucho":`w dzień ${mm(s)}`}
  let b=null;for(let i=0;i+2<v.length;i++){const m=(v[i][1]+v[i+1][1]+v[i+2][1])/3;if(!b||(layer==="temp"?m>b.m+.05:m<b.m-.05))b={m,h:v[i][0]}}
- return layer==="temp"?`najcieplej ${b.h}–${b.h+3} (${deg(b.m)})`:`najsłabiej ${b.h}–${b.h+3} (${Math.round(b.m)} km/h)`}
+ return layer==="temp"?`najcieplej ${b.h}–${b.h+3} (${deg(b.m)})`:`najsłabiej ${b.h}–${b.h+3} (${kmh(b.m)})`}
 function dayText(vs){if(!vs.length)return"";const v=vs.map(x=>x.v),a=Math.min(...v),b=Math.max(...v);
- if(layer==="sun")return"do "+pct(b);if(layer==="temp")return num(a)===num(b)?num(a)+"°":`${num(a)} do ${num(b)}°`;if(layer==="wind")return`do ${Math.round(b)} km/h`;
- if(layer==="rain"){const s=v.reduce((p,q)=>p+q,0);return s<.1?"sucho":mm(s)}
+ if(layer==="sun")return"do "+pct(b);if(layer==="temp")return num(a)===num(b)?num(a)+"°":`${num(a)}…${num(b)}°`;if(layer==="wind")return`do ${kmh(b)}`;
+ if(layer==="rain"){const s=v.reduce((p,q)=>p+q,0);return dry(s)}
  const g=v.filter(k=>!k).length;return g?`dobrze ${g} h`:KTXT[a]}
 
 /* ---------- nagłówek ---------- */
@@ -106,12 +107,12 @@ function bestHour(){const key=[version,[...off_],layer,JSON.stringify(lim),shown
 function layerAnswer(H,S,jump){
  const M=viewMeanW(hour),X=shown.map(p=>({p,x:val(around(p.lat,p.lon),p.ele,hour)})).filter(q=>q.x);if(!M||!X.length)return false;
  const E=shown.map(p=>p.ele),lo=Math.min(...E),top=Math.max(...E),i0=Math.max(0,Math.round((lo-150)/STEP)),W=X.map(q=>q.x.w),mx=f=>Math.max(...W.map(f)),mn=f=>Math.min(...W.map(f));
- const line=T=>{let i=Math.min(NZ-1,Math.ceil((top+300)/STEP));while(i>=i0&&M.t[i]<T)i--;return i<i0?null:(i+1)*STEP};let s="";
+ const line=T=>{let i=Math.min(NZ-1,Math.ceil((top+300)/STEP));while(i>=i0&&M.t[i]<T)i--;return i<i0?null:i+1<NZ?Math.round((i+(M.t[i]-T)/(M.t[i]-M.t[i+1]))*STEP/10)*10:(i+1)*STEP};let s="";
  if(layer==="temp"){const z=line(0),a=mn(w=>w.t),b=mx(w=>w.t);
   H.textContent=z==null?"Mróz na każdej wysokości":M.t[i0]<=0?"Inwersja, cieplej na górze":z>top?"Bez mrozu po szczyty":`Mróz powyżej ok. ${z} m`;
   s=`Na szczytach ${num(a)===num(b)?deg(a):`od ${num(a)} do ${deg(b)}`}, odczuwalna do ${deg(mn(w=>w.ch))}.`}
- else if(layer==="wind"){X.sort((a,b)=>b.x.v-a.x.v);const a=X[0],b=X[X.length-1];H.textContent=`Na szczytach wiatr do ${Math.round(a.x.v)} km/h`;
-  s=`Najsilniej: ${a.p.name}, kierunek ${compass(a.x.w)} Najsłabiej: ${b.p.name}, ${b.x.txt}. Porywy będą silniejsze.`}
+ else if(layer==="wind"){X.sort((a,b)=>b.x.v-a.x.v);const a=X[0],b=X[X.length-1];H.textContent=`Na szczytach wiatr do ${kmh(a.x.v)}`;
+  s=`Najsilniej: ${a.p.name}, kierunek ${compassDeg(a.x.w)}. Najsłabiej: ${b.p.name}, ${b.x.txt}. Porywy będą silniejsze.`}
  else if(layer==="rain"){const r=mx(w=>w.pr),z=line(1);H.textContent=r<.05?"Sucho na szczytach":z==null?"Śnieg na każdej wysokości":z>top?"Deszcz po szczyty":`Śnieg powyżej ok. ${z} m`;
   s=(r<.05?"":`Do ${mm(r)} na godzinę. `)+cap(chance(maxPp(W),"do "))+"."}
  else{const g=X.filter(q=>!q.x.k).length,m=X.filter(q=>q.x.k===1).length,n=X.length;H.textContent=g===n?"Dobre warunki na szczytach":g?`Dobre warunki na ${g} z ${n} szczytów`:m?"Warunki na granicy":"Szczyty poza Twoimi limitami";
@@ -121,14 +122,14 @@ function layerAnswer(H,S,jump){
 function drawLegend(){const L=$("legend"),sp=(t,c)=>el("span",c,t),rampOf=()=>{const i=el("i","ramp"),S=SC[layer],a=S[0][0],b=S[S.length-1][0];i.style.background=layer==="rain"?`linear-gradient(90deg,${S.map(s=>toCss(s[1]))})`:`linear-gradient(90deg,${S.map(s=>`${toCss(s[1])} ${(s[0]-a)/(b-a)*100}%`)})`;return i},sw=(c,t)=>{const s=sp("","sea"),i=el("i","sw");i.style.background=c;s.append(i,t);return s};
  L.replaceChildren(...layer==="sun"?[sp("w chmurach"),el("i","ramp"),sp("w słońcu"),sw("","nad morzem chmur")]:layer==="temp"?[sp("−20°C"),rampOf(),sp("25°C, biały to 0°C")]:layer==="wind"?[sp("0"),rampOf(),sp("90 km/h, bez porywów")]:layer==="rain"?[sp("sucho"),rampOf(),sp("4 mm/h"),sw("repeating-linear-gradient(135deg,#fff 0 1.5px,#609bcb 1.5px 6px)","śnieg")]:KTXT.map((t,k)=>{const s=sp("","key"),i=el("i","",KSYM[k]);i.style.background=toCss(KRGB[k]);i.style.color=k===1?"":"#fff";s.append(i,t);return s}));
  $("note").hidden=layer!=="all";cloud.setOpacity(layer==="all"?.6:.8)}
-function drawLayers(){const B=$("layers");if(!B.children.length)for(const k in LAYERS){const b=el("button","",LAYERS[k]);b.onclick=()=>setLayer(k);b.dataset.k=k;B.append(b)}for(const b of B.children)b.setAttribute("aria-pressed",b.dataset.k===layer);drawLegend()}
+function drawLayers(){const B=$("layers");if(!B.children.length)for(const k in LAYERS){const b=el("button");b.innerHTML=`<svg viewBox="0 0 20 20" aria-hidden="true"><path d="${ICONS[k]}"/></svg>`;b.append(LAYERS[k]);b.onclick=()=>setLayer(k);b.dataset.k=k;B.append(b)}for(const b of B.children)b.setAttribute("aria-pressed",b.dataset.k===layer);drawLegend()}
 function setLayer(k){layer=k;if(map.hasLayer(sat))map.removeLayer(sat);if(!map.hasLayer(cloud))cloud.addTo(map);refresh();ensure()}
 
 /* ---------- ustawienia ---------- */
-const limText=()=>`wiatr do ${lim.wind} km/h, odczuwalna od ${deg(lim.chill)}, opady do ${mm(lim.rain)}/h, ${lim.sun?`słońce od ${lim.sun}%`:"słońce dowolne"}`;
+const limText=()=>`wiatr do ${lim.wind} km/h, odczuwalna od ${dec(lim.chill,0)}°C, opady do ${dec(lim.rain,1)} mm/h, ${lim.sun?`słońce od ${lim.sun}%`:"słońce dowolne"}`;
 function saveSettings(){try{localStorage.setItem("ustawienia",JSON.stringify(settings))}catch(e){flash("Przeglądarka nie pozwala zapisać ustawień. Zadziałają do zamknięcia karty.")}}
 function fillSettings(s){$("s-region").value=s.region;if(!$("s-region").value)$("s-region").value=HOME0;$("s-layer").value=s.layer;for(const k in LIM0)$("s-"+k).value=s.lim[k];outSettings()}
-function outSettings(){const v=k=>+$("s-"+k).value;$("o-wind").textContent=v("wind")+" km/h";$("o-chill").textContent=deg(v("chill"));$("o-rain").textContent=mm(v("rain"))+"/h";$("o-sun").textContent=v("sun")?v("sun")+"%":"nie wymagam"}
+function outSettings(){const v=k=>+$("s-"+k).value;$("o-wind").textContent=v("wind")+" km/h";$("o-chill").textContent=dec(v("chill"),0)+"°C";$("o-rain").textContent=dec(v("rain"),1)+" mm/h";$("o-sun").textContent=v("sun")?v("sun")+"%":"nie wymagam"}
 function openSettings(){fillSettings(settings);$("settings").showModal()}
 function setupSettings(){
  for(const r of REGIONS)$("s-region").append(new Option(r[0],r[0]));$("s-region").append(new Option("Obecny widok mapy","@"));if(settings.view)$("s-region").append(new Option("Zapisany widok mapy","@old"));

@@ -10,6 +10,7 @@ Mapa, która pokazuje, gdzie w górach szczyty wystają ponad chmury i jest szan
 - **Gdzie jechać:** porównanie 12 pasm na 5 dni.
 - **Przekrój:** chmury, inwersja, temperatura i wiatr dla dowolnego miejsca.
 - **Wschody i zachody:** godziny, moment zniknięcia Słońca za górami w wybranym miejscu i szansa na kolorowe niebo.
+- **Panorama:** przycisk na mapie pokazuje ten sam obszar i godzinę z boku: granie, chmury z prognozy i szczyty na skali wysokości. Można patrzeć na południe albo na północ, przesuwać widok i klikać grań.
 - **Trasa GPX:** eksport z mapy.com pokazany według godziny dojścia do każdego odcinka. Plik nie opuszcza przeglądarki.
 
 ## Uruchomienie
