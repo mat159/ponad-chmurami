@@ -321,7 +321,7 @@ function drawModels(){const D=$("mdots"),U=$("mlist");D.replaceChildren();U.repl
 function toggleModels(on){$("mbox").hidden=!on;$("mbtn").setAttribute("aria-expanded",on);if(on)loadMeta();else $("mbtn").focus()}
 $("mbtn").onclick=()=>toggleModels($("mbox").hidden);$("mclose").onclick=()=>toggleModels(false);
 document.addEventListener("pointerdown",e=>{if(!$("mbox").hidden&&!$("models").contains(e.target)){$("mbox").hidden=true;$("mbtn").setAttribute("aria-expanded",false)}});
-$("mrefresh").onclick=()=>{loadMeta();ensure(true);ensureSky(true)};
+$("mrefresh").onclick=()=>{loadMeta();ensure(true);ensureSky(true);SNOW.clear();if(sel)loadSnow(sel,true)};
 
 /* ---------- przekrój ---------- */
 const cv=$("cv");let view=null;
@@ -339,7 +339,7 @@ function link(t,u){const a=el("a","",t);a.href=u;a.target="_blank";a.rel="noopen
 function closeBtn(){const b=el("button","x","×");b.setAttribute("aria-label","Zamknij przekrój");b.onclick=()=>{sel=null;route=null;routeLayer.clearLayers();refresh()};return b}
 function openDrawer(on){$("drawer").hidden=!on;}
 const facts=(...a)=>$("df").replaceChildren(...a.filter(Boolean).map(([t,v])=>{const d=el("div"),x=el("dd");x.append(v);d.append(el("dt","",t),x);return d}));
-function drawDrawer(){view=null;if(route)return drawRoute();if(!sel)return openDrawer(false);openDrawer(true);
+function drawDrawer(){view=null;drawSnow(!route&&sel);if(route)return drawRoute();if(!sel)return openDrawer(false);openDrawer(true);
  const p=sel,ns=around(p.lat,p.lon),o=at(ns,p.ele,hour),x=val(ns,p.ele,hour,layer,true),W=wAt(ns,p.ele,hour,true);$("dt").textContent=`${p.name}, ${Math.round(p.ele)} m`;
  $("dl").replaceChildren(link("Pokaż w mapy.com",`https://mapy.com/pl/turisticka?x=${p.lon.toFixed(5)}&y=${p.lat.toFixed(5)}&z=14&source=coor&id=${p.lon.toFixed(5)}%2C${p.lat.toFixed(5)}`),closeBtn());
  if(!o||!x){$("db").textContent=loading?"Czekam na prognozę…":"Brak prognozy dla tego miejsca i godziny.";facts();cv.width=cv.width;return}
@@ -419,6 +419,6 @@ document.fonts?.ready.then(refresh);
 document.addEventListener("visibilitychange",()=>{if(document.hidden)return;if(dayOver())return location.reload();loadMeta();ensure()});
 setInterval(()=>{if(!document.hidden)loadMeta()},15*6e4);
 setInterval(()=>{if(!document.hidden&&dayOver())location.reload()},6e4); // karta widoczna o północy
-restore();setupSettings();setupCompare();setupPano();
+restore();setupSettings();setupCompare();setupPano();setupSnow();
 if(settings.region==="@old"&&settings.view){rs.value="";aimAt(settings.view.slice(0,2),settings.view[2])}else goRegion(Math.max(0,REGIONS.findIndex(r=>r[0]===settings.region)));
 setup();

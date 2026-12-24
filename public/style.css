@@ -225,6 +225,19 @@ dialog h2{font:700 25px/1.1 var(--cond)}dialog h3{font-size:15px;font-weight:600
 @media(min-width:821px) and (max-width:1260px){#days small{grid-column:1/-1;grid-row:3}#days .date{grid-column:1/-1}}
 @media(min-width:821px) and (max-width:1000px){#layers svg,#days .long{display:none}#layers button{padding:6px 3px;font-size:14px}#days .short{display:inline}#days button{padding:5px 6px 7px}#days .date,#days small{font-size:12px;letter-spacing:-.01em}}
 
+/* śnieg */
+#snow{margin:0 0 8px;border:1px solid var(--line);border-radius:10px;background:var(--snow)}
+#snowh{display:flex;flex-wrap:wrap;gap:1px 16px;align-items:baseline;padding:6px 12px;cursor:pointer;border-radius:10px;font-variant-numeric:tabular-nums;color:var(--moss);list-style:none}
+#snowh::-webkit-details-marker{display:none}#snowh b{color:var(--fir);font-weight:600}
+#snowh::after{content:"";width:7px;height:7px;margin:0 3px 3px auto;border:solid var(--moss);border-width:0 2px 2px 0;transform:rotate(45deg);align-self:center}#snow[open] #snowh::after{transform:rotate(225deg);margin-bottom:-3px}
+#snowh:hover{background:#e6eeeb}
+#snow>div{display:flex;gap:6px 22px;align-items:center;padding:0 12px 8px}
+#snowt{border-collapse:collapse;font-variant-numeric:tabular-nums;line-height:1.3;flex:none}#snowt th{font-weight:400;font-size:13px;color:var(--moss);text-align:right;padding:1px 0 1px 14px}#snowt th:first-child{text-align:left;padding-left:0;white-space:nowrap}
+#snowt td{text-align:right;font-weight:600;padding:1px 0 1px 14px}#snowt .na{color:var(--moss);font-weight:400}
+#snown{font-size:13px;line-height:1.35;color:var(--moss);max-width:62ch}
+@media(max-width:1100px){#snow>div{flex-direction:column;align-items:stretch}#snowt{width:100%}#snowt th,#snowt td{padding-left:4px}}
+@media(max-width:400px){#snowt th{font-size:12px}}
+
 /* panorama */
 #mapbtns{position:absolute;z-index:850;top:10px;left:10px;display:flex;gap:8px;pointer-events:none}#mapbtns .btn{pointer-events:auto}
 #panobtn[aria-pressed=true]{background:var(--fir);border-color:var(--fir);color:#fff}
