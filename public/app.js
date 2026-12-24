@@ -5,7 +5,10 @@ const MODELS={
  icon:{name:"ICON-EU",org:"DWD, siatka 7 km",id:"icon_eu",meta:"dwd_icon_eu_native",lv:[950,925,900,850,800,700,600,500],t:1},
  ukmo:{name:"UKMO Global",org:"Met Office, 10 km",id:"ukmo_global_deterministic_10km",meta:"ukmo_global_deterministic_10km",lv:[950,925,900,850,800,750,700,650,600,500]},
  arp:{name:"ARPEGE Europe",org:"Météo-France, 11 km",id:"meteofrance_arpege_europe",meta:"meteofrance_arpege_europe",lv:[950,925,900,850,800,750,700,650,600,500]},
- gfs:{name:"GFS",org:"NOAA, 25 km",id:"gfs_seamless",meta:"ncep_gfs025",lv:[950,925,900,875,850,825,800,775,750,700,650,600,500],h:1,t:1,w:[900,850,800,750,700]}}; // GFS daje też wysokości poziomów ciśnienia dla pozostałych modeli
+ gfs:{name:"GFS",org:"NOAA, 25 km",id:"gfs_seamless",meta:"ncep_gfs025",lv:[950,925,900,875,850,825,800,775,750,700,650,600,500],h:1,t:1,w:[900,850,800,750,700]},
+ gem:{name:"GEM",org:"Kanada, 15 km",id:"gem_global",meta:"cmc_gem_gdps_15km",lv:[950,925,900,875,850,800,750,700,650,600,500]},
+ ecmwf:{name:"ECMWF",org:"Europa, 25 km",id:"ecmwf_ifs025",meta:"ecmwf_ifs025",lv:[925,850,700,600,500],wt:.5}}; // wt: połowa wagi, bo mało poziomów słabo określa górną granicę chmur
+// GFS daje też wysokości poziomów ciśnienia dla pozostałych modeli
 const PROXY=location.protocol!=="file:"; // w kontenerze zapytania idą przez nginx z pamięcią podręczną; plik z dysku pyta Open-Meteo wprost
 let conf={},mapyBad=false;const meta={};
 const $=i=>document.getElementById(i),clamp=(v,a,b)=>v<a?a:v>b?b:v;
@@ -43,13 +46,20 @@ const nodes=new Map();const failed=new Map();let off_=new Set();try{off_=new Set
 const latStep=k=>.2*2**k,lonStep=k=>.3*2**k,lvl=()=>clamp(10-map.getZoom(),0,2);
 const nk=(k,i,j)=>(i*2**k)+"_"+(j*2**k);
 const stale=n=>!n||Date.now()>n.exp;
-function restore(){try{const s=JSON.parse(localStorage.getItem("chmury4")||"null");if(s&&s.day===today)for(const n of s.nodes)nodes.set(n.key,n)}catch(e){}}
-function persist(){try{localStorage.setItem("chmury4",JSON.stringify({day:today,nodes:[...nodes.values()].slice(-60)}))}catch(e){try{localStorage.removeItem("chmury4")}catch(_){}}}
+function restore(){try{const s=JSON.parse(localStorage.getItem("chmury5")||"null");if(s&&s.day===today)for(const n of s.nodes)nodes.set(n.key,n)}catch(e){}}
+function persist(){try{localStorage.setItem("chmury5",JSON.stringify({day:today,nodes:[...nodes.values()].slice(-60)}))}catch(e){try{localStorage.removeItem("chmury5")}catch(_){}}}
+// Open-Meteo odrzuca zbyt wiele równoczesnych zapytań z jednego adresu: najwyżej 3 naraz i ponowienie po odmowie
+let omBusy=0;const omWait=[];
+async function omFetch(q,force){
+ if(omBusy>=3)await new Promise(r=>omWait.push(r));else omBusy++;
+ try{for(let n=1;;n++){const r=await fetch((PROXY?"api/forecast?":"https://api.open-meteo.com/v1/forecast?")+q,{cache:force?"reload":"default",headers:PROXY&&force?{"X-Refresh":"1"}:{}});
+  if(r.status!==429||n>4||!/concurrent/i.test(await r.clone().text()))return r;await new Promise(s=>setTimeout(s,400*n+Math.random()*400))}}
+ finally{omWait.length?omWait.shift()():omBusy--}}
 async function getModel(m,pts,force){
  const M=MODELS[m],v=["cloud_cover_low","cloud_cover_mid","cloud_cover_high",...M.lv.map(l=>`cloud_cover_${l}hPa`)];
  if(M.h)v.push(...M.lv.map(l=>`geopotential_height_${l}hPa`));if(M.t)v.push(...M.lv.map(l=>`temperature_${l}hPa`));if(M.w)v.push(...M.w.map(l=>`wind_speed_${l}hPa`));
  const q=`latitude=${pts.map(p=>p.lat.toFixed(2))}&longitude=${pts.map(p=>p.lon.toFixed(2))}&hourly=${v}&models=${M.id}&forecast_days=${DAYS}&timezone=${encodeURIComponent(TZ)}`;
- const r=await fetch((PROXY?"api/forecast?":"https://api.open-meteo.com/v1/forecast?")+q,{cache:force?"reload":"default",headers:PROXY&&force?{"X-Refresh":"1"}:{}});
+ const r=await omFetch(q,force);
  if(!r.ok){const e=new Error(r.status);e.status=r.status;e.reason=(await r.json().catch(()=>({}))).reason||"";throw e}
  const d=await r.json(),at=Date.parse(r.headers.get("X-Data-Date")||"")||Date.now();return{at,d:Array.isArray(d)?d:[d]}}
 let loading=false,again=false,retryT;
@@ -96,13 +106,13 @@ function profile(n,m,h){
 function getLut(n,h){
  const key=n.key+"@"+h;let L=lut.get(key);if(L)return L;
  L={sun:new Float32Array(NZ),sea:new Float32Array(NZ),c:new Float32Array(NZ),vis:new Float32Array(NZ),per:{},n:0};
- for(const m in MODELS){if(off_.has(m))continue;const P=profile(n,m,h);if(!P)continue;L.n++;
+ for(const m in MODELS){if(off_.has(m))continue;const P=profile(n,m,h);if(!P)continue;const wt=MODELS[m].wt||1;L.n+=wt;
   const C=new Float32Array(NZ),S=new Float32Array(NZ);let q=0;
   for(let i=0;i<NZ;i++){const z=i*STEP;while(q<P.z.length-2&&P.z[q+1]<z)q++;
    const f=clamp((z-P.z[q])/(P.z[q+1]-P.z[q]),0,1);C[i]=P.c[q]+(P.c[q+1]-P.c[q])*f}
   let up=0;for(let i=NZ-1;i>=0;i--){up=Math.max(up,C[i]);S[i]=(1-up)*(1-.4*P.high)}
-  let dn=0;for(let i=0;i<NZ;i++){const j=i-3;if(j>=0&&j*STEP>=n.floor)dn=Math.max(dn,C[j]);L.sun[i]+=S[i];L.sea[i]+=S[i]*dn;L.c[i]+=C[i]}
-  let v=0;for(let i=NZ-1;i>=0;i--){if(i*STEP<=2600)v=Math.max(v,C[i]);L.vis[i]+=1-Math.max(v,C[i])} // widok na niebo: bez niskich chmur na tej wysokości i nad nią
+  let dn=0;for(let i=0;i<NZ;i++){const j=i-3;if(j>=0&&j*STEP>=n.floor)dn=Math.max(dn,C[j]);L.sun[i]+=wt*S[i];L.sea[i]+=wt*S[i]*dn;L.c[i]+=wt*C[i]}
+  let v=0;for(let i=NZ-1;i>=0;i--){if(i*STEP<=2600)v=Math.max(v,C[i]);L.vis[i]+=wt*(1-Math.max(v,C[i]))} // widok na niebo: bez niskich chmur na tej wysokości i nad nią
   L.per[m]=S}
  if(!L.n)L=null;else for(let i=0;i<NZ;i++){L.sun[i]/=L.n;L.sea[i]/=L.n;L.c[i]/=L.n;L.vis[i]/=L.n}
  if(lut.size>9000)lut.clear();lut.set(key,L);return L}
@@ -142,7 +152,7 @@ const Cloud=L.GridLayer.extend({createTile(c,done){const cv=document.createEleme
  const T={cv,k:this._tileCoordsToKey(c)};tiles.set(T.k,T);
  const n=2**c.z;T.lat=Array.from({length:S},(_,i)=>Math.atan(Math.sinh(Math.PI*(1-2*(c.y+(i+.5)/S)/n)))*180/Math.PI);T.lon=Array.from({length:S},(_,i)=>(c.x+(i+.5)/S)/n*360-180);
  demTile(c.z,c.x,c.y).then(d=>{if(d){T.e=new Int16Array(S*S);for(let y=0;y<S;y++)for(let x=0;x<S;x++){const i=y*2*256+x*2;T.e[y*S+x]=Math.max(d[i],d[i+1],d[i+256],d[i+257])}paint(T)}done(null,cv)});return cv}});
-const cloud=new Cloud({pane:"cloud",opacity:.8,maxNativeZoom:12,minZoom:8,attribution:"Prognoza: Open-Meteo (ICON, ARPEGE, UKMO, GFS) · Teren: Tilezen"});
+const cloud=new Cloud({pane:"cloud",opacity:.8,maxNativeZoom:12,minZoom:8,attribution:"Prognoza: Open-Meteo (ICON, ARPEGE, UKMO, GFS, GEM, ECMWF) · Teren: Tilezen"});
 cloud.on("tileunload",e=>tiles.delete(cloud._tileCoordsToKey(e.coords)));
 function paint(T){if(!T.e)return;const g=T.cv.getContext("2d"),im=g.createImageData(S,S),D=im.data,k=lvl(),la=latStep(k),lo=lonStep(k),cache={};
  const get=(i,j)=>{const q=i+"_"+j;if(!(q in cache)){const n=nodes.get(nk(k,i,j));cache[q]=n?getLut(n,hour):null}return cache[q]};

@@ -64,7 +64,7 @@ h1{font:700 34px/1.02 var(--cond);letter-spacing:-.005em;margin-top:18px;text-wr
 #mbtn:hover{background:var(--snow)}
 #mbtn small{display:block;font-size:13px;color:var(--moss)}
 #mbtn b{font-weight:600}
-#mdots{display:grid;grid-template-columns:9px 9px;gap:3px;flex:none}
+#mdots{display:grid;grid-template-columns:repeat(3,9px);gap:3px;flex:none}
 #mdots i{width:9px;height:9px;border-radius:2px;border:1.5px solid var(--moss)}
 #mdots i.ok{background:#2f7d5b;border-color:#2f7d5b}
 #mdots i.old{background:var(--sun);border-color:var(--sun)}

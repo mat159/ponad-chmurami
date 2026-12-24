@@ -47,7 +47,7 @@ function ensureSky(force){clearTimeout(skyT);skyT=setTimeout(async()=>{
  const pts=["rise","set"].flatMap(e=>{const az=sunPos(f.lat,f.lon,riseSet(f.lat,f.lon,2)[e]).az;return KM.map(km=>dest(f.lat,f.lon,az,km))});
  const ids=Object.keys(MODELS),v=["cloud_cover_low","cloud_cover_mid"];
  const q=`latitude=${pts.map(p=>p[0].toFixed(2))}&longitude=${pts.map(p=>p[1].toFixed(2))}&hourly=${v}&models=${ids.map(m=>MODELS[m].id)}&forecast_days=${DAYS}&timezone=${encodeURIComponent(TZ)}`;
- try{const r=await fetch((PROXY?"api/forecast?":"https://api.open-meteo.com/v1/forecast?")+q,{cache:force?"reload":"default",headers:PROXY&&force?{"X-Refresh":"1"}:{}});if(!r.ok)throw new Error(r.status);
+ try{const r=await omFetch(q,force);if(!r.ok)throw new Error(r.status);
   const d=await r.json(),pick=i=>Object.fromEntries(ids.map(m=>[m,v.map(x=>d[i].hourly[`${x}_${MODELS[m].id}`])]));
   sky.set(k,{exp:Date.now()+TTL,rise:[0,1,2].map(pick),set:[3,4,5].map(pick)});refresh()}
  catch(e){setTimeout(()=>ensureSky(),65e3)}},force?0:500)}
@@ -58,10 +58,10 @@ function skyEvent(d,ev){
  const f=skyFocus(),h=riseSet(f.lat,f.lon,d)[ev],S=sky.get(skyKey(f)),ns=around(f.lat,f.lon),o={d,ev,h,az:sunPos(f.lat,f.lon,h).az};
  if(!S||!S[ev]||!ns)return o;
  const places=sel?[sel]:shown,H=clamp(Math.round(h),0,DAYS*24-1),seen=places.map(p=>at(around(p.lat,p.lon),p.ele,H)).filter(Boolean).sort((a,b)=>b.vis-a.vis);if(!seen.length)return o;
- const best=seen[seen.length*.1|0],n=near(ns);let k=0,s=0,C=0,W=0;
+ const best=seen[seen.length*.1|0],n=near(ns);let k=0,s=0,C=0,W=0; // średnie ważone tak samo jak na mapie
  for(const m in MODELS){if(off_.has(m)||!n.m[m])continue;const hi=lerpH(n.m[m].high,h),mi=lerpH(n.m[m].mid,h);if(hi==null||mi==null)continue;
   const path=S[ev].map(p=>{const lo=lerpH(p[m][0],h),md=lerpH(p[m][1],h);return lo==null||md==null?null:(1-lo)*(1-.6*md)});if(path.includes(null))continue;
-  const c=1-(1-hi)*(1-.8*mi),w=.2*path[0]+.4*path[1]+.4*path[2];k++;s+=canvasScore(c)*w;C+=c;W+=w}
+  const c=1-(1-hi)*(1-.8*mi),w=.2*path[0]+.4*path[1]+.4*path[2];const wt=MODELS[m].wt||1;k+=wt;s+=wt*canvasScore(c)*w;C+=wt*c;W+=wt*w}
  if(!k)return o;C/=k;W/=k;s=s/k*best.vis;
  const dir=DIRS[Math.round(o.az/45)%8],hidden=best.vis<.4;
  o.s=s;o.level=hidden?0:s>=.55?3:s>=.32?2:0;
