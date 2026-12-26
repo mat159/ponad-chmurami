@@ -9,10 +9,11 @@ function load(now,respond){
  const T=Date.parse(now),urls=[];
  class FakeDate extends Date{constructor(...a){a.length?super(...a):super(T)}static now(){return T}}
  const ctx={console,Intl,setTimeout,clearTimeout,Date:FakeDate,location:{protocol:"http:"},localStorage:{getItem:()=>null,setItem(){},removeItem(){}},
-  fetch:async u=>{urls.push(u);return new Response(JSON.stringify(respond(new URL(u,"http://x/").searchParams)),{status:200})}};
+  fetch:async(u,o)=>{urls.push(u);const a=respond(new URL(u,"http://x/").searchParams,o);return a instanceof Response?a:new Response(JSON.stringify(a),{status:200})}};
  vm.createContext(ctx);const app=read("app.js");
  vm.runInContext([read("sky.js"),read("layers.js"),read("snow.js"),cut(app,"","/* ---------- mapa ---------- */"),cut(app,"const fmtDay=","/* ---------- odpowiedź"),
-  "globalThis.X={MODELS,nodes,off_,nk,around,getModel,wxVars,wxNode,wAt,wetTxt,chance,maxPp,kRain,lim,when,dayName,dayDate,layers,sunLine,deg,kmh,mm,pct,dry,compassDeg,snowDepth,snowSum,snowRange,cmD,cmF,setLayerName:l=>layer=l}"].join("\n"),ctx);
+  cut(app,"const listed=","function drawGap"),
+  "globalThis.X={pull,expiry,later,errText,lacking,gapText,MODELS,nodes,off_,nk,around,getModel,wxVars,wxNode,wAt,wetTxt,chance,maxPp,kRain,lim,when,dayName,dayDate,layers,sunLine,deg,kmh,mm,pct,dry,compassDeg,snowDepth,snowSum,snowRange,cmD,cmF,setLayerName:l=>layer=l}"].join("\n"),ctx);
  return{...ctx.X,urls,T}}
 
 const hours=(day,n=120)=>Array.from({length:n},(_,h)=>new Date(Date.parse(day)+h*36e5).toISOString().slice(0,16));
@@ -85,3 +86,25 @@ test("świeży śnieg to suma godzin po wybranej porze, a poza prognozą nie ma 
  const gap={f:f.map((v,i)=>i>100?null:v),d:Array(120).fill(null)};assert.equal(x.snowSum(gap,90,24),null);assert.equal(x.snowDepth(gap,10),null);assert.equal(x.snowDepth(undefined,10),null)});
 test("zakres śniegu pomija modele bez danych i nie zamienia ich na zero",()=>{
  const x=load(NOON);assert.equal(x.snowRange([74,null,1.2,22],x.cmD),"1–74 cm");assert.equal(x.snowRange([.7,.7],x.cmF),"0,7 cm");assert.equal(x.snowRange([0,.04],x.cmF),"0,0 cm");assert.equal(x.snowRange([null,null],x.cmD),null)});
+
+/* ---------- niepełne dane, limit i pamięć serwera ---------- */
+const LIMIT=(s=17)=>new Response(JSON.stringify({error:true,reason:"Minutely API request limit exceeded. Please try again in one minute."}),{status:429,headers:{"Retry-After":String(s)}});
+const good=(q,h={})=>new Response(JSON.stringify({hourly:{time:hours(q.get("start_date"))}}),{status:200,headers:h});
+test("brak jednego modelu nie blokuje reszty i jest nazwany",async()=>{
+ const x=load(NOON,q=>q.get("models")==="gem_global"?LIMIT():good(q)),st={},rs=await x.pull([PT],false,st);
+ assert.equal(rs.filter(Boolean).length,5);assert.equal(st.limit,"min");assert.equal(st.wait,18e3);assert.equal(x.expiry(rs,st).exp,x.T+18e3);
+ const n={m:{icon:1,ukmo:1,arp:1,gfs:1,ecmwf:1}};assert.deepEqual([...x.lacking([n],"sun")],["gem"]);
+ assert.match(x.gapText(["gem"]),/brakuje modelu GEM\. Spróbuję go/);assert.match(x.gapText(["ukmo","arp"]),/brakuje modeli UKMO Global i ARPEGE Europe\. Spróbuję je/);assert.equal(x.gapText([]),"");
+ x.off_.add("gem");assert.deepEqual([...x.lacking([n],"sun")],[])}); // odznaczonego modelu nie brakuje
+test("na warstwach pogody liczy się też komplet danych o wietrze",()=>{
+ const x=load(NOON),m=Object.fromEntries(Object.keys(x.MODELS).map(k=>[k,1])),w={...m};delete w.arp;
+ assert.deepEqual([...x.lacking([{m,w:{m:w}}],"wind")],["arp"]);assert.deepEqual([...x.lacking([{m,w:{m:w}}],"sun")],[])});
+test("odświeżanie przy limicie zostawia prognozę z pamięci serwera",async()=>{
+ const x=load(NOON,(q,o)=>o.headers["X-Refresh"]?LIMIT():good(q,{"X-Cache":"HIT"})),st={},rs=await x.pull([PT],true,st);
+ assert.equal(rs.filter(Boolean).length,6);assert.equal(st.kept,true);assert.equal(st.wait,undefined)});
+test("przeterminowana kopia jest pokazana od razu, a nowsza sprawdzana po chwili",async()=>{
+ const x=load(NOON,q=>good(q,{"X-Cache":q.get("models")==="icon_eu"?"STALE":"HIT","X-Data-Date":"Thu, 24 Dec 2026 08:00:00 GMT"})),st={},rs=await x.pull([PT],false,st);
+ assert.equal(st.old,true);assert.equal(x.expiry(rs,st).exp,x.T+8e3);assert.equal(x.later(st,0),8500)});
+test("kolejne próby są coraz rzadsze, a czas z serwera jest dolną granicą",()=>{
+ const x=load(NOON);assert.equal(x.later({wait:4e3},0),8500);assert.equal(x.later({wait:4e4},0),40500);assert.equal(x.later({wait:4e4},1),80500);assert.equal(x.later({wait:36e5},0),600500);
+ assert.match(x.errText({limit:"min",wait:18e3}),/za 18 s/)});

@@ -141,7 +141,7 @@ function setupSettings(){
   settings.layer=$("s-layer").value;for(const k in LIM0)lim[k]=+$("s-"+k).value;$("settings").close();saveSettings();flash("Ustawienia zapisane.");refresh();if($("compare").open)drawCompare()}}
 
 /* ---------- gdzie jechać: jeden szczyt odniesienia na pasmo ---------- */
-const refs=new Map();let refBusy=false,refT;
+const refs=new Map();let refBusy=false,refT,refTries=0;
 const refPeak=i=>{const p=PEAKS.find(p=>p[0]===REGIONS[i][4]);return{name:p[0],lat:p[1],lon:p[2],ele:p[3]}};
 async function ensureRefs(force){clearTimeout(refT);
  if(!refs.size)try{const s=JSON.parse(localStorage.getItem("pasma1")||"null");if(s?.day===today)s.n.forEach((n,i)=>refs.set(i,n))}catch(e){}
@@ -149,11 +149,12 @@ async function ensureRefs(force){clearTimeout(refT);
  refBusy=true;drawCompare();const st={},pts=REGIONS.map((_,i)=>{const p=refPeak(i);return{key:"R"+i,lat:p.lat,lon:p.lon}});let msg="";
  try{const floors=await Promise.all(pts.map(p=>valleyFloor(p.lat,p.lon))),A=await pull(pts,force,st),W=await pull(pts,force,st,wxVars);
   if(!A[Object.keys(MODELS).indexOf("gfs")]||!W.some(Boolean))throw new Error("brak danych");
-  pts.forEach((p,i)=>{const n=baseNode(p,i,A,floors[i],expiry(A));n.w=wxNode(W,Object.keys(MODELS),i,expiry(W));refs.set(i,n)});lut.clear();wlut.clear();
+  pts.forEach((p,i)=>{const n=baseNode(p,i,A,floors[i],expiry(A,st));n.w=wxNode(W,Object.keys(MODELS),i,expiry(W,st));refs.set(i,n)});lut.clear();wlut.clear();
   try{localStorage.setItem("pasma1",JSON.stringify({day:today,n:[...refs.values()]}))}catch(e){}}
- catch(e){msg=errText(st);if(st.limit==="min")refT=setTimeout(()=>{if($("compare").open)ensureRefs(force)},62e3)}
+ catch(e){msg=errText(st)}
+ if(st.limit||!msg&&(st.wait||st.old))refT=setTimeout(()=>{if($("compare").open)ensureRefs()},later(st,refTries++));else refTries=0;
  refBusy=false;drawCompare(msg)}
-function drawCompare(msg){const T=$("ctable"),X=$("chead");T.replaceChildren();$("climits").textContent=`Limity: ${limText()}.`;
+function drawCompare(msg){const T=$("ctable"),X=$("chead"),g=refBusy?"":gapText(lacking([...refs.values()],"all"));T.replaceChildren();$("cgap").textContent=g;$("cgap").hidden=!g;$("climits").textContent=`Limity: ${limText()}.`;
  if(refs.size<REGIONS.length){X.textContent=msg||(refBusy?"Sprawdzam wszystkie pasma…":"Brak prognozy dla pasm.");return}
  const rows=REGIONS.map((r,i)=>{const p=refPeak(i),ns=[[refs.get(i),1]];return{r,i,p,d:Array.from({length:DAYS},(_,d)=>dayRun(ns,p,d))}});
  const sum=(r,f)=>r.d.reduce((a,x)=>a+x[f],0);rows.sort((a,b)=>sum(b,"good")-sum(a,"good")||sum(b,"mid")-sum(a,"mid"));

@@ -49,7 +49,7 @@ function ensureSky(force){clearTimeout(skyT);skyT=setTimeout(async()=>{
  const q=`latitude=${pts.map(p=>p[0].toFixed(2))}&longitude=${pts.map(p=>p[1].toFixed(2))}&hourly=${v}&models=${ids.map(m=>MODELS[m].id)}&${RANGE}&timezone=${encodeURIComponent(TZ)}`;
  try{const r=await omFetch(q,force);if(!r.ok)throw new Error(r.status);
   const d=checkDay(await r.json()),pick=i=>Object.fromEntries(ids.map(m=>[m,v.map(x=>d[i].hourly[`${x}_${MODELS[m].id}`])]));
-  sky.set(k,{exp:Date.now()+TTL,rise:[0,1,2].map(pick),set:[3,4,5].map(pick)});refresh()}
+  sky.set(k,{exp:Date.now()+(oldCopy(r)?6e4:TTL),rise:[0,1,2].map(pick),set:[3,4,5].map(pick)});refresh()}
  catch(e){setTimeout(()=>ensureSky(),65e3)}},force?0:500)}
 const lerpH=(a,h)=>{if(!a)return null;const i=Math.floor(h),x=a[i],y=a[Math.min(i+1,a.length-1)];return x==null?null:(x+((y??x)-x)*(h-i))/100};
 function canvasScore(c){const P=[[0,.05],[.15,.4],[.3,.85],[.45,1],[.65,1],[.85,.5],[1,.12]];for(let i=1;i<P.length;i++)if(c<=P[i][0]){const[a,b]=[P[i-1],P[i]];return a[1]+(b[1]-a[1])*(c-a[0])/(b[0]-a[0])}return .12}

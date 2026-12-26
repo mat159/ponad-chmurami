@@ -6,7 +6,7 @@ const snowKey=p=>p.lat.toFixed(2)+"_"+p.lon.toFixed(2);
 async function loadSnow(p,force){const k=snowKey(p);SNOW.set(k,{...SNOW.get(k),busy:true,exp:Date.now()+6e4}); // blokada powtórek, także po błędzie
  const ids=Object.keys(MODELS),q=`latitude=${p.lat.toFixed(2)}&longitude=${p.lon.toFixed(2)}&hourly=snow_depth,snowfall&models=${ids.map(m=>MODELS[m].id)}&${RANGE}&timezone=${encodeURIComponent(TZ)}`;
  try{const r=await omFetch(q,force);if(!r.ok)throw new Error(r.status);const[d]=checkDay([await r.json()]);
-  if(SNOW.size>60)SNOW.clear();SNOW.set(k,{exp:Date.now()+TTL,m:Object.fromEntries(ids.map(m=>[m,{d:d.hourly["snow_depth_"+MODELS[m].id],f:d.hourly["snowfall_"+MODELS[m].id]}]))})}
+  if(SNOW.size>60)SNOW.clear();SNOW.set(k,{exp:Date.now()+(oldCopy(r)?6e4:TTL),m:Object.fromEntries(ids.map(m=>[m,{d:d.hourly["snow_depth_"+MODELS[m].id],f:d.hourly["snowfall_"+MODELS[m].id]}]))})}
  catch(e){const old=SNOW.get(k);SNOW.set(k,{m:old?.m,err:true,exp:Date.now()+6e4});setTimeout(()=>{if(sel&&snowKey(sel)===k)refresh()},61e3)}
  refresh()}
 

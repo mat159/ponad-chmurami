@@ -9,6 +9,12 @@ services:
       # Oba klucze są opcjonalne, aplikacja działa bez nich.
       MAPY_API_KEY: ${MAPY_API_KEY:-}
       OPEN_METEO_API_KEY: ${OPEN_METEO_API_KEY:-}
+    volumes:
+      # Pobrane prognozy i kafelki terenu. Bez wolumenu znikają przy aktualizacji obrazu.
+      - pamiec:/var/cache/ponad-chmurami
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
+
+volumes:
+  pamiec:

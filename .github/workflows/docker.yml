@@ -23,7 +23,7 @@ jobs:
       - name: Sprawdź, czy kontener startuje
         run: |
           docker build -t test .
-          docker run -d --name test -p 8080:8080 test
+          docker run -d --name test -p 8080:8080 --cap-drop ALL -v pamiec:/var/cache/ponad-chmurami test
           for i in $(seq 1 15); do curl -fsS http://localhost:8080/healthz && break; sleep 1; done
           curl -fsS http://localhost:8080/config.json
           curl -fsS http://localhost:8080/ | grep -q "Ponad chmurami"

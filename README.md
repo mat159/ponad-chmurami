@@ -27,7 +27,11 @@ docker build -t ponad-chmurami .
 docker run -d -p 8080:8080 ponad-chmurami
 ```
 
-Kontener nie potrzebuje wolumenów ani uprawnień roota. Stan sprawdza `/healthz`.
+Kontener nie potrzebuje uprawnień roota. Stan sprawdza `/healthz`.
+
+### Pamięć w kontenerze
+
+Pobrane prognozy i kafelki terenu leżą w `/var/cache/ponad-chmurami` (najwyżej ok. 1,3 GB). `compose.yaml` podpina tam wolumen `pamiec`, dzięki czemu nie znikają przy aktualizacji obrazu. Wolumen jest opcjonalny. Jeśli zamiast niego podepniesz katalog z hosta, daj do niego prawo zapisu użytkownikowi 101, bo inaczej nginx nie wystartuje.
 
 ## Klucze API
 
@@ -48,9 +52,9 @@ Przycisk **Ustawienia** wybiera pasmo i warstwę po otwarciu (na początku: Kark
 
 ## Limity i odświeżanie
 
-Darmowe Open-Meteo pozwala na 600 zapytań na minutę, 5000 na godzinę i 10 000 na dobę z jednego adresu IP, do użytku niekomercyjnego. Zapytanie o wiele zmiennych liczy się jak kilka. Kontener trzyma odpowiedzi przez 30 minut, a przycisk **Odśwież** tę pamięć omija.
+Darmowe Open-Meteo pozwala na 600 zapytań na minutę, 5000 na godzinę i 10 000 na dobę z jednego adresu IP, do użytku niekomercyjnego. Zapytanie o wiele zmiennych liczy się jak kilka. Kontener uznaje odpowiedź za świeżą przez godzinę. Starszą (do doby od ostatniego użycia) oddaje od razu, nowszą pobiera w tle, a strona sama ją dociąga po kilku sekundach. Przycisk **Odśwież** tę pamięć omija, chyba że limit jest wyczerpany.
 
-Otwarcie pasma to ok. 180 zapytań, temperatura, wiatr i opady (pobierane dopiero po wybraniu jednej z tych warstw) ok. 110, a porównanie pasm ok. 230. Przy szybkim przeglądaniu kilku pasm można trafić na limit minutowy. Aplikacja ponawia wtedy pobieranie sama po minucie.
+Otwarcie pasma to ok. 180 zapytań, temperatura, wiatr i opady (pobierane dopiero po wybraniu jednej z tych warstw) ok. 110, a porównanie pasm ok. 230. Przy szybkim przeglądaniu kilku pasm można trafić na limit minutowy. Aplikacja czeka wtedy tyle, ile każe Open-Meteo, i sama ponawia pobieranie. Gdy brakuje tylko części modeli, pokazuje prognozę z pozostałych i pisze, których brakuje, bo średnia bez nich potrafi się różnić o kilkanaście punktów.
 
 ## Skąd się bierze procent
 

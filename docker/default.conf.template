@@ -1,5 +1,7 @@
 # Plik przetwarzany przez envsubst przy starcie kontenera.
-proxy_cache_path /tmp/forecast levels=1:2 keys_zone=forecast:10m max_size=300m inactive=6h use_temp_path=off;
+# Katalog można podpiąć jako wolumen, wtedy pamięć przetrwa aktualizację obrazu.
+proxy_cache_path /var/cache/ponad-chmurami/prognoza levels=1:2 keys_zone=forecast:10m max_size=300m inactive=24h use_temp_path=off;
+proxy_cache_path /var/cache/ponad-chmurami/teren levels=1:2 keys_zone=teren:10m max_size=1g inactive=180d use_temp_path=off;
 
 map "${OPEN_METEO_API_KEY}" $om_host { "" api.open-meteo.com; default customer-api.open-meteo.com; }
 map "${OPEN_METEO_API_KEY}" $om_key { "" ""; default "&apikey=${OPEN_METEO_API_KEY}"; }
@@ -40,7 +42,9 @@ server {
     proxy_set_header Referer "";
     proxy_cache forecast;
     proxy_cache_key $args;
-    proxy_cache_valid 200 30m;
+    # Modele liczą się co 3-12 godzin. Po godzinie kopia idzie do przeglądarki od razu, a nowsza pobiera się w tle.
+    proxy_cache_valid 200 1h;
+    proxy_cache_background_update on;
     proxy_cache_lock on;
     proxy_cache_bypass $http_x_refresh;
     proxy_cache_use_stale error timeout updating http_429 http_500 http_502 http_503 http_504;
@@ -55,6 +59,25 @@ server {
     add_header X-Cache $upstream_cache_status always;
   }
 
+  # Wysokości terenu się nie zmieniają, więc każdy kafelek pobieramy z internetu raz.
+  location ~ "^/api/teren/([0-9]{1,2}/[0-9]{1,6}/[0-9]{1,6})[.]png$" {
+    limit_except GET { deny all; }
+    proxy_pass https://s3.amazonaws.com/elevation-tiles-prod/terrarium/$1.png;
+    proxy_ssl_server_name on;
+    proxy_ssl_name s3.amazonaws.com;
+    proxy_set_header Host s3.amazonaws.com;
+    proxy_set_header Cookie "";
+    proxy_set_header Referer "";
+    proxy_cache teren;
+    proxy_cache_key teren-$1;
+    proxy_cache_valid 200 180d;
+    proxy_cache_lock on;
+    proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+    proxy_ignore_headers Cache-Control Expires;
+    add_header Cache-Control "public, max-age=2592000";
+    add_header X-Cache $upstream_cache_status always;
+  }
+
   location ~ ^/api/meta/(dwd_icon_eu_native|ukmo_global_deterministic_10km|meteofrance_arpege_europe|ncep_gfs025|cmc_gem_gdps_15km|ecmwf_ifs025)$ {
     proxy_pass https://api.open-meteo.com/data/$1/static/meta.json;
     proxy_ssl_server_name on;
@@ -65,6 +88,8 @@ server {
     proxy_cache forecast;
     proxy_cache_key meta-$1;
     proxy_cache_valid 200 5m;
+    proxy_cache_lock on;
+    proxy_cache_use_stale error timeout updating http_429 http_500 http_502 http_503 http_504;
     proxy_ignore_headers Cache-Control Expires;
   }
 }

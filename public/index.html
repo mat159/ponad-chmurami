@@ -22,6 +22,7 @@
   <div class="row two"><button class="btn" id="cbtn"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17.5s5.5-5 5.5-9.2a5.5 5.5 0 0 0-11 0c0 4.2 5.5 9.2 5.5 9.2zM10 10.2a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>Gdzie jechać?</button><button class="btn" data-settings><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h7M14 6h3M3 14h3M10 14h7M12 4v4M8 12v4"/></svg>Ustawienia</button></div>
   <h1 id="head">Ponad chmurami</h1>
   <p id="sub"></p>
+  <p id="gap" class="gap" role="status" hidden></p>
   <div id="jumps"></div>
  </div>
  <div id="panel">
@@ -74,6 +75,7 @@
 <dialog id="compare" aria-labelledby="c-title">
  <div class="mhead"><h2 id="c-title">Gdzie jechać</h2><button class="x" id="cclose" aria-label="Zamknij porównanie pasm">×</button></div>
  <p id="chead" role="status"></p>
+ <p id="cgap" class="gap" role="status" hidden></p>
  <div class="cscroll"><table id="ctable"></table></div>
  <div class="cfoot"><p><span id="climits"></span> Ocena dotyczy szczytu odniesienia i godzin dziennych. Nie obejmuje burz, porywów, lawin ani stanu szlaków.</p><button class="btn" data-settings>Zmień limity</button><button class="btn" id="crefresh">Odśwież</button></div>
 </dialog>
