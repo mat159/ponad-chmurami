@@ -36,7 +36,7 @@ function demTile(z,x,y){
  const p=new Promise(res=>{const im=new Image();im.crossOrigin="anonymous";
   im.onload=()=>{const c=document.createElement("canvas");c.width=c.height=256;const g=c.getContext("2d",{willReadFrequently:true});g.drawImage(im,0,0);
    const d=g.getImageData(0,0,256,256).data,o=new Int16Array(65536);for(let i=0;i<65536;i++)o[i]=d[i*4]*256+d[i*4+1]+d[i*4+2]/256-32768;res(o)};
-  im.onerror=()=>{demCache.delete(k);res(null)};im.src=`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${k}.png`});
+  im.onerror=()=>{demCache.delete(k);res(null)};im.src=(PROXY?"api/teren/":"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/")+k+".png"});
  if(demCache.size>250)demCache.delete(demCache.keys().next().value);
  demCache.set(k,p);return p}
 const px=(la,lo,z)=>{const n=256*2**z,s=Math.sin(la*Math.PI/180);return[(lo+180)/360*n,(.5-Math.log((1+s)/(1-s))/(4*Math.PI))*n]};
@@ -62,22 +62,29 @@ async function omFetch(q,force){
  finally{omWait.length?omWait.shift()():omBusy--}}
 const baseVars=m=>{const M=MODELS[m],v=["cloud_cover_low","cloud_cover_mid","cloud_cover_high",...M.lv.map(l=>`cloud_cover_${l}hPa`)];
  if(M.h)v.push(...M.lv.map(l=>`geopotential_height_${l}hPa`));if(M.t)v.push(...M.lv.map(l=>`temperature_${l}hPa`));if(M.w)v.push(...M.w.map(l=>`wind_speed_${l}hPa`));return v};
+// Nginx oddaje przeterminowaną kopię od razu, a nowszą pobiera w tle: pytamy o nią po chwili
+const oldCopy=r=>/STALE|UPDATING/.test(r.headers.get("X-Cache")||"");
+const SOON=8e3,later=(st,n)=>Math.min(6e5,Math.max(st.wait||0,SOON)*2**Math.min(n,6))+500; // kolejne nieudane próby coraz rzadziej, najwyżej co 10 minut
 async function getModel(m,pts,force,vars=baseVars){
  const M=MODELS[m],v=vars(m);
  const q=`latitude=${pts.map(p=>p.lat.toFixed(2))}&longitude=${pts.map(p=>p.lon.toFixed(2))}&hourly=${v}&models=${M.id}&${RANGE}&timezone=${encodeURIComponent(TZ)}`;
- const r=await omFetch(q,force);
- if(!r.ok){const e=new Error(r.status);e.status=r.status;e.reason=(await r.json().catch(()=>({}))).reason||"";throw e}
- const d=await r.json(),at=Date.parse(r.headers.get("X-Data-Date")||"")||Date.now();return{at,d:checkDay(Array.isArray(d)?d:[d])}}
-const pull=(pts,force,st,vars)=>Promise.all(Object.keys(MODELS).map(m=>getModel(m,pts,force,vars).then(r=>{failed.delete(m);return r},e=>{if(e.status===429)st.limit=/minute/i.test(e.reason)?st.limit||"min":"long";if(/api.?key/i.test(e.reason))st.badKey=true;failed.set(m,e.status===429?"limit":"error");return null})));
-function expiry(rs){const at=Math.min(...rs.filter(Boolean).map(r=>r.at));return{at,exp:rs.every(Boolean)?Math.max(at+TTL,Date.now()+6e5):Date.now()+6e4}}
+ let r=await omFetch(q,force),kept=false;
+ if(force&&r.status===429){const c=await omFetch(q);if(c.ok){r=c;kept=true}} // przy limicie odświeżanie nie może zabrać modelu, który mamy w pamięci serwera
+ if(!r.ok){const e=new Error(r.status);e.status=r.status;e.reason=(await r.json().catch(()=>({}))).reason||"";
+  const s=+r.headers.get("Retry-After");e.wait=r.status===429&&s>0?clamp(s,2,3600)*1e3+1e3:6e4;throw e}
+ const d=await r.json(),at=Date.parse(r.headers.get("X-Data-Date")||"")||Date.now();return{at,kept,old:oldCopy(r),d:checkDay(Array.isArray(d)?d:[d])}}
+const pull=(pts,force,st,vars)=>Promise.all(Object.keys(MODELS).map(m=>getModel(m,pts,force,vars).then(r=>{failed.delete(m);if(r.old)st.old=true;if(r.kept)st.kept=true;return r},e=>{st.wait=Math.max(st.wait||0,e.wait||6e4);if(e.status===429)st.limit=/minute/i.test(e.reason)?st.limit||"min":"long";if(/api.?key/i.test(e.reason))st.badKey=true;failed.set(m,e.status===429?"limit":"error");return null})));
+function expiry(rs,st={}){const got=rs.filter(Boolean),at=Math.min(...got.map(r=>r.at));
+ return{at,exp:!rs.every(Boolean)?Date.now()+(st.wait||6e4):got.some(r=>r.old)?Date.now()+SOON:Math.max(at+TTL,Date.now()+6e5)}}
 function baseNode(p,i,rs,floor,x){const n={...p,...x,floor,m:{},H:{},T:{},W:{}};
  Object.keys(MODELS).forEach((m,q)=>{if(!rs[q])return;const h=rs[q].d[i].hourly,M=MODELS[m];
   n.m[m]={low:h.cloud_cover_low,mid:h.cloud_cover_mid,high:h.cloud_cover_high,c:M.lv.map(l=>h[`cloud_cover_${l}hPa`])};
   if(M.h)M.lv.forEach(l=>n.H[l]=h[`geopotential_height_${l}hPa`].map(x=>x==null?null:Math.round(x)));
   if(M.t)n.T[m]=M.lv.map(l=>h[`temperature_${l}hPa`]);
   if(M.w)M.w.forEach(l=>n.W[l]=h[`wind_speed_${l}hPa`])});return n}
-const errText=st=>st.limit==="min"?"Chwilowy limit zapytań o pogodę. Prognoza pobierze się sama za minutę.":st.limit?"Limit darmowych zapytań o pogodę jest wyczerpany. Spróbuj ponownie po pełnej godzinie.":st.badKey?"Open-Meteo odrzuciło klucz API. Popraw albo usuń zmienną OPEN_METEO_API_KEY w kontenerze.":"Nie udało się pobrać prognozy. Sprawdź połączenie i naciśnij Odśwież.";
-let loading=false,again=false,retryT;
+const errText=st=>st.limit==="min"?`Chwilowy limit zapytań o pogodę. Prognoza pobierze się sama za ${Math.ceil((st.wait||6e4)/1e3)} s.`:st.limit?"Limit darmowych zapytań o pogodę jest wyczerpany. Spróbuję ponownie za kilka minut.":st.badKey?"Open-Meteo odrzuciło klucz API. Popraw albo usuń zmienną OPEN_METEO_API_KEY w kontenerze.":"Nie udało się pobrać prognozy. Sprawdź połączenie i naciśnij Odśwież.";
+let loading=false,again=false,retryT,tries=0;
+const retry=st=>{clearTimeout(retryT);retryT=setTimeout(ensure,later(st,tries++))}; // bez force: gotowe modele są już w pamięci serwera i nie zużywają limitu
 async function ensure(force){
  if(loading){again=true;return}
  if(map.getZoom()<8){say("Przybliż mapę, żeby zobaczyć prognozę chmur");refresh();return}
@@ -91,12 +98,13 @@ async function ensure(force){
  try{for(let s=0;s<need.length;s+=45){
   const pts=need.slice(s,s+45),[floors,rs]=await Promise.all([Promise.all(pts.map(p=>valleyFloor(p.lat,p.lon))),pull(pts,force,st)]);
   if(!rs[Object.keys(MODELS).indexOf("gfs")])throw new Error("brak danych");
-  pts.forEach((p,i)=>{const n=baseNode(p,i,rs,floors[i],expiry(rs)),w=nodes.get(p.key)?.w;if(w)n.w=w;nodes.delete(p.key);nodes.set(p.key,n)})}
+  pts.forEach((p,i)=>{const n=baseNode(p,i,rs,floors[i],expiry(rs,st)),w=nodes.get(p.key)?.w;if(w)n.w=w;nodes.delete(p.key);nodes.set(p.key,n)})}
   const ws=old();if(ws.length&&need.length){lut.clear();wlut.clear();version++;say("Pobieram temperaturę, wiatr i opady…")}
   for(let s=0;s<ws.length;s+=45){const pts=ws.slice(s,s+45),rs=await pull(pts,force,st,wxVars);if(!rs.some(Boolean))throw new Error("brak danych");
-   pts.forEach((p,i)=>{const n=nodes.get(p.key);if(n)n.w=wxNode(rs,Object.keys(MODELS),i,expiry(rs))})}
-  done=true;lut.clear();wlut.clear();version++;persist();say();if(force)flash(failed.size?"Odświeżono, ale część modeli się nie wczytała.":"Prognoza odświeżona.")}
- catch(e){if(st.limit==="min"){clearTimeout(retryT);retryT=setTimeout(()=>ensure(force),62e3)}say(errText(st))}
+   pts.forEach((p,i)=>{const n=nodes.get(p.key);if(n)n.w=wxNode(rs,Object.keys(MODELS),i,expiry(rs,st))})}
+  done=true;lut.clear();wlut.clear();version++;persist();say();if(st.wait||st.old)retry(st);else{tries=0;clearTimeout(retryT)}
+  if(force)flash(failed.size?"Odświeżono, ale część modeli się nie wczytała.":st.kept?"Limit zapytań: część modeli pokazuje wcześniejszą prognozę.":"Prognoza odświeżona.")}
+ catch(e){if(st.limit)retry(st);say(errText(st))}
  loading=false;refresh();if(again){again=false;if(done)ensure()}}
 let sayT;function say(t){clearTimeout(sayT);$("status").hidden=!t;$("status").textContent=t||""}
 function flash(t){say(t);sayT=setTimeout(say,3500)}
@@ -212,9 +220,9 @@ function bestWindow(p,day){const ns=around(p.lat,p.lon);if(!ns)return null;let b
  for(let h=day*24;h<day*24+22;h++){if(!isDay(h,p.lat,p.lon)||!isDay(h+2,p.lat,p.lon))continue;let s=0,ok=true;for(let i=0;i<3;i++){const o=at(ns,p.ele,h+i);if(!o){ok=false;break}s+=o.sun/3}if(ok&&(!best||s>best.v+.005))best={v:s,h:h%24}}
  return best}
 const same=(a,b)=>!!a&&!!b&&a.lat===b.lat&&a.lon===b.lon;
-function select(p,pan){route=null;aim=null;routeLayer.clearLayers();sel=p;refresh();requestAnimationFrame(()=>requestAnimationFrame(()=>{if(sel===p)pan?map.panTo([p.lat,p.lon]):map.panInside([p.lat,p.lon],{padding:[60,45]})}))}
+function select(p,pan){route=null;aim=null;routeLayer.clearLayers();sel=p;refresh();requestAnimationFrame(()=>requestAnimationFrame(()=>{if(sel!==p)return;pan?map.panTo([p.lat,p.lon]):map.panInside([p.lat,p.lon],{padding:[60,45]});reveal()}))}
 map.on("click",async e=>{const la=e.latlng.lat,lo=e.latlng.lng,z=await demAt(la,lo);if(z==null)return flash("Nie udało się odczytać wysokości tego miejsca. Kliknij jeszcze raz.");select({name:"Wybrane miejsce",lat:la,lon:lo,ele:Math.max(0,z)})});
-let raf;function refresh(){cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{shown=pickPeaks();for(const T of tiles.values())paint(T);drawLayers();drawMarkers();drawAnswer();drawPanel();drawTime();drawDrawer();drawModels();drawPano();ensureSky()})}
+let raf;function refresh(){cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{shown=pickPeaks();for(const T of tiles.values())paint(T);drawLayers();drawMarkers();drawAnswer();drawGap();drawPanel();drawTime();drawDrawer();drawModels();drawPano();ensureSky()})}
 function drawMarkers(){markers.clearLayers();for(const p of shown){const x=val(around(p.lat,p.lon),p.ele,hour);const d=el("div",same(p,sel)?"pk on":"pk"),i=el("i");
   const f=x&&map.hasLayer(cloud);i.style.background=f?toCss(x.rgb):"#fff";d.append(i,p.name+(f?" "+x.txt:""));
   if(f&&layer==="wind"){const a=el("span","arr","↓");a.style.transform=`rotate(${Math.round(from(x.w))}deg)`;d.append(a)}
@@ -318,6 +326,11 @@ function drawModels(){const D=$("mdots"),U=$("mlist");D.replaceChildren();U.repl
  const K=$("mkeys");K.replaceChildren();const kv=(a,b)=>{const d=el("div");d.append(el("b","",a+" "),b);K.append(d)};
  kv("Dane pogodowe:",conf.openMeteoKey?"Open-Meteo z własnym kluczem API.":"Open-Meteo, bez klucza i logowania. Do użytku prywatnego wystarczy darmowy limit.");
  kv("Podkład mapy:",conf.mapyKey?(mapyBad?"klucz mapy.com został odrzucony, działa OpenTopoMap. Sprawdź klucz i dozwolone domeny.":"mapy.com, klucz działa."):PROXY?"OpenTopoMap. Aby mieć tu mapy.com, ustaw w kontenerze zmienną MAPY_API_KEY.":"OpenTopoMap.")}
+/* ---------- brakujące modele: średnia bez nich potrafi się różnić o kilkanaście punktów ---------- */
+const listed=a=>a.length<2?a.join(""):a.slice(0,-1).join(", ")+" i "+a[a.length-1];
+const lacking=(ns,l)=>Object.keys(MODELS).filter(m=>!off_.has(m)&&ns.some(n=>!n.m[m]||l!=="sun"&&n.w&&!n.w.m[m]));
+const gapText=g=>g.length?`Prognoza niepełna: brakuje ${g.length>1?"modeli":"modelu"} ${listed(g.map(m=>MODELS[m].name))}. Spróbuję ${g.length>1?"je":"go"} dociągnąć, liczby mogą się wtedy zmienić.`:"";
+function drawGap(){if(loading)return;const G=$("gap"),t=gapText(lacking(viewNodes(),layer));if(G.textContent===t)return;G.textContent=t;G.hidden=!t}
 function toggleModels(on){$("mbox").hidden=!on;$("mbtn").setAttribute("aria-expanded",on);if(on)loadMeta();else $("mbtn").focus()}
 $("mbtn").onclick=()=>toggleModels($("mbox").hidden);$("mclose").onclick=()=>toggleModels(false);
 document.addEventListener("pointerdown",e=>{if(!$("mbox").hidden&&!$("models").contains(e.target)){$("mbox").hidden=true;$("mbtn").setAttribute("aria-expanded",false)}});
@@ -336,8 +349,12 @@ function field(cols,zmin,zmax){const V=plot(cols,46,zmin,zmax),g=V.g;
  return V}
 function strip(V,vals){vals.forEach((v,i)=>{if(v==null)return;V.g.fillStyle=toCss(v);V.g.fillRect(V.X(i),V.y1+3,V.X(i+1)-V.X(i)+.4,9)})}
 function link(t,u){const a=el("a","",t);a.href=u;a.target="_blank";a.rel="noopener";return a}
-function closeBtn(){const b=el("button","x","×");b.setAttribute("aria-label","Zamknij przekrój");b.onclick=()=>{sel=null;route=null;routeLayer.clearLayers();refresh()};return b}
-function openDrawer(on){$("drawer").hidden=!on;}
+function closeBtn(){const b=el("button","x","×");b.setAttribute("aria-label","Zamknij przekrój");b.onclick=()=>{sel=null;route=null;routeLayer.clearLayers();if(backY!=null)glide(backY);refresh()};return b}
+// Na telefonie przekrój leży pod mapą, poza ekranem: przewijamy do niego, a po zamknięciu wracamy
+let backY=null;const glide=y=>scrollTo({top:y,behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"});
+function reveal(){const D=$("drawer");if(innerWidth>820||D.hidden)return;const bar=$("time").offsetHeight,y=D.getBoundingClientRect().top;
+ if(y>=bar-1&&y<bar+(innerHeight-bar)*.4)return;if(backY==null)backY=scrollY;glide(scrollY+y-bar)}
+function openDrawer(on){$("drawer").hidden=!on;if(!on)backY=null}
 const facts=(...a)=>$("df").replaceChildren(...a.filter(Boolean).map(([t,v])=>{const d=el("div"),x=el("dd");x.append(v);d.append(el("dt","",t),x);return d}));
 function drawDrawer(){view=null;drawSnow(!route&&sel);if(route)return drawRoute();if(!sel)return openDrawer(false);openDrawer(true);
  const p=sel,ns=around(p.lat,p.lon),o=at(ns,p.ele,hour),x=val(ns,p.ele,hour,layer,true),W=wAt(ns,p.ele,hour,true);$("dt").textContent=`${p.name}, ${Math.round(p.ele)} m`;
@@ -386,7 +403,7 @@ async function loadGpx(txt,fname){
  for(const p of pts)if(!isFinite(p.ele)||p.ele===0)p.ele=await demAt(p.lat,p.lon)??0;
  let h=0;pts[0].h=0;for(let i=1;i<pts.length;i++){const up=pts[i].ele-pts[i-1].ele;pts[i].h=h+=(pts[i].d-pts[i-1].d)/4500+(up>0?up/600:-up/1800)} // 4,5 km/h i godzina na 600 m podejścia
  rs.value="";route={name:x.querySelector("trk > name, rte > name, metadata > name")?.textContent.trim()||fname,pts};sel=null;
- openDrawer(true);drawRoute();map.invalidateSize({pan:false});map.fitBounds(L.latLngBounds(pts.map(p=>[p.lat,p.lon])),{padding:[40,40]});refresh()}
+ openDrawer(true);drawRoute();map.invalidateSize({pan:false});map.fitBounds(L.latLngBounds(pts.map(p=>[p.lat,p.lon])),{padding:[40,40]});refresh();requestAnimationFrame(()=>requestAnimationFrame(reveal))}
 function drawRoute(){openDrawer(true);routeLayer.clearLayers();const P=route.pts,last=P[P.length-1];
  L.polyline(P.map(p=>[p.lat,p.lon]),{color:"#17332c",weight:9}).addTo(routeLayer);
  const R=P.map(p=>{const h=Math.floor(hour+p.h);if(h>=DAYS*24)return null;const ns=around(p.lat,p.lon);const x=val(ns,p.ele,h);return x&&{x,h,col:layerCol(ns,h)}});
