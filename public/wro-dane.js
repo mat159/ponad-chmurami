@@ -30,12 +30,12 @@ const t0=Date.parse(today+"T00:00Z")-off*36e5; // północ w wybranym miejscu; g
 const doy=d=>Math.round((Date.parse("2020-"+addDays(today,d).slice(5))-Date.parse("2020-01-01"))/864e5);
 
 /* ---------- źródła: przez nginx albo wprost ---------- */
-const IMGW="https://danepubliczne.imgw.pl/api/data/",GIOS="https://api.gios.gov.pl/pjp-api/v1/rest/";
+const IMGW="https://danepubliczne.imgw.pl/api/data/",GIOS="https://api.gios.gov.pl/pjp-api/v1/rest/",AVW="https://aviationweather.gov/api/data/";
 const SRC={prognoza:["api/forecast","https://api.open-meteo.com/v1/forecast"],teraz:["api/wro/teraz","https://api.open-meteo.com/v1/forecast"],
  powietrze:["api/wro/powietrze","https://air-quality-api.open-meteo.com/v1/air-quality"],przeszle:["api/wro/przeszle","https://previous-runs-api.open-meteo.com/v1/forecast"],
  historia:["api/wro/historia/","https://data.meteostat.net/hourly/"],stacje:["api/wro/stacje",IMGW+"meteo"],synop:["api/wro/synop",IMGW+"synop"],
  ostrzezenia:["api/wro/ostrzezenia",IMGW+"warningsmeteo"],pyl:["api/wro/pyl/",GIOS+"data/getData/"],gios:["api/wro/gios",GIOS+"station/findAll?size=500"],stanowiska:["api/wro/stanowiska/",GIOS+"station/sensors/"],
- powiat:["api/wro/powiat?xy=","https://uldk.gugik.gov.pl/?request=GetCountyByXY&result=teryt,county,voivodeship&xy="],szukaj:["api/wro/szukaj","https://geocoding-api.open-meteo.com/v1/search"],nazwa:["api/wro/nazwa","https://nominatim.openstreetmap.org/reverse"],wysokosc:["api/wro/wysokosc","https://api.open-meteo.com/v1/elevation"],radar:["api/wro/radar","https://api.rainviewer.com/public/weather-maps.json"]};
+ powiat:["api/wro/powiat?xy=","https://uldk.gugik.gov.pl/?request=GetCountyByXY&result=teryt,county,voivodeship&xy="],szukaj:["api/wro/szukaj","https://geocoding-api.open-meteo.com/v1/search"],nazwa:["api/wro/nazwa","https://nominatim.openstreetmap.org/reverse"],wysokosc:["api/wro/wysokosc","https://api.open-meteo.com/v1/elevation"],metar:["api/wro/metar",AVW+"metar"],taf:["api/wro/taf",AVW+"taf"],radar:["api/wro/radar","https://api.rainviewer.com/public/weather-maps.json"]};
 // Open-Meteo odrzuca zbyt wiele równoczesnych zapytań z jednego adresu: najwyżej 3 naraz i ponowienie po odmowie
 let omBusy=0;const omWait=[],OM=new Set(["prognoza","teraz","powietrze","przeszle"]);
 async function pull(src,tail="",force){const go=()=>fetch(SRC[src][PROXY?0:1]+tail,{cache:force?"reload":"default",headers:PROXY&&force?{"X-Refresh":"1"}:{}});let r;
@@ -154,6 +154,31 @@ function sunChance(M,p,h){let s=0,W=0;
   const S=q=>{let up=0;for(let y=97*50;y>=q;y-=50)up=Math.max(up,C(y));return(1-up)*(1-.4*(x.cloud_cover_high[h]??0)/100)},a=Math.floor(p.ele/50)*50,f=(p.ele-a)/50; // jak na mapie: co 50 m, między nimi liniowo
   s+=wt*(S(a)*(1-f)+S(a+50)*f);W+=wt}
  return W?s/W:null}
+
+/* ---------- przekrój chmur: wysokość × czas ---------- */
+const LV=[1000,975,950,925,900,850,800,700,600,500,400,300,250,200],ROWS=60,KMS=[0,1.5,3.5,6,9,12]; // oś wysokości: równe odstępy między tymi kilometrami, więc niskie chmury mają więcej miejsca
+const zOfU=u=>{const x=clamp(u,0,1)*(KMS.length-1),i=Math.min(KMS.length-2,Math.floor(x));return(KMS[i]+(KMS[i+1]-KMS[i])*(x-i))*1e3},uOfZ=z=>{const k=clamp(z/1e3,0,KMS[KMS.length-1]),i=Math.min(KMS.length-2,KMS.filter(v=>v<=k).length-1);return(i+(k-KMS[i])/(KMS[i+1]-KMS[i]))/(KMS.length-1)};
+function profile(z,c){ // zachmurzenie na równych krokach osi; poza poziomami modelu zostaje skrajna wartość
+ if(z.length<3)return null;let i=0;return Array.from({length:ROWS+1},(_,r)=>{const q=zOfU(r/ROWS);while(i<z.length-2&&z[i+1]<q)i++;return c[i]+(c[i+1]-c[i])*clamp((q-z[i])/(z[i+1]-z[i]),0,1)})}
+// Jeden model, a nie średnia: modele widzą warstwy na trochę innych wysokościach i uśrednione się rozmywają
+const SECM=[["icon_seamless","ICON"],["gfs_seamless","GFS"]];
+function section(H){if(H?.time?.[0]!==today+"T00:00")throw new Error("przekrój z innego dnia");let n=0;
+ const r=Array.from({length:DAYS*24},(_,h)=>{const z=[],c=[];for(const l of LV){const g=H[`geopotential_height_${l}hPa`]?.[h],v=H[`cloud_cover_${l}hPa`]?.[h];if(ok(g)&&ok(v)&&!(g<=z[z.length-1])){z.push(g);c.push(clamp(v,0,100))}}const p=profile(z,c);if(p)n++;return p});if(n<24)throw new Error("przekrój bez danych");return r}
+async function loadSection(force){let err;for(const[id,name]of SECM)try{const d=await json("prognoza",ask(CITY,{hourly:LV.flatMap(l=>[`cloud_cover_${l}hPa`,`geopotential_height_${l}hPa`])},{start_date:today,end_date:addDays(today,DAYS-1),models:id}),force);return{name,p:section(d.hourly)}}catch(e){err=e}throw err}
+function layers(p,min=50,floor=0){const r=[];p?.forEach((v,i)=>{const z=zOfU(i/ROWS);if(v<min||z<floor)return;const l=r[r.length-1];l&&l.i===i-1?(l.i=i,l.hi=z):r.push({i,lo:z,hi:z})});return r.filter(l=>l.hi>l.lo).map(l=>[l.lo,l.hi])}
+
+/* ---------- lotnisko: METAR i TAF ---------- */
+const WX={DZ:"mżawka",RA:"deszcz",SN:"śnieg",SG:"śnieg ziarnisty",PL:"deszcz lodowy",GR:"grad",GS:"krupa śnieżna",IC:"kryształki lodu",UP:"opad nieokreślony",BR:"zamglenie",FG:"mgła",FU:"dym",HZ:"zmętnienie",DU:"pył",SA:"piasek",VA:"pył wulkaniczny",SQ:"szkwał",FC:"trąba powietrzna",PO:"wiry pyłowe",SS:"burza piaskowa",DS:"burza pyłowa"},
+ WXS={NSW:"bez opadów i mgły",FZFG:"marznąca mgła",MIFG:"niska mgła",BCFG:"płaty mgły",PRFG:"mgła na części lotniska",BLSN:"zamieć śnieżna wysoka",DRSN:"zamieć śnieżna niska",VCSH:"przelotny opad w pobliżu",VCTS:"burza w pobliżu",VCFG:"mgła w pobliżu",TS:"burza"};
+function wxText(s){return(s||"").split(/\s+/).filter(Boolean).map(w=>{if(WXS[w])return WXS[w];const m=/^(\+|-|VC)?(MI|BC|PR|DR|BL|SH|TS|FZ)?((?:[A-Z]{2})+)$/.exec(w),n=m&&m[3].match(/../g).map(k=>WX[k]);if(!n||n.includes(undefined))return w; // nieznany skrót zostaje, jaki był
+  const a=[{"-":"słaby","+":"silny"}[m[1]],{SH:"przelotny",FZ:"marznący"}[m[2]]].filter(Boolean).join(" "),wet=/DZ|RA|SN|SG|PL|GR|GS|IC|UP/.test(m[3]),t=n.join(" i ");return(m[2]==="TS"?"burza, ":"")+(a&&wet?`${a} opad: ${t}`:t)+(m[1]==="VC"?" w pobliżu":"")}).join(", ")}
+const SKY={FEW:"pojedyncze chmury",SCT:"rozproszone chmury",BKN:"przewaga chmur",OVC:"pełne zachmurzenie",OVX:"niebo niewidoczne"};
+function skyText(l,raw){if(/\bCAVOK\b/.test(raw||""))return"bez chmur poniżej 1500 m";const c=(l||[]).filter(x=>SKY[x.cover]);if(c.length)return c.map(x=>SKY[x.cover]+(ok(x.base)?` od ${Math.round(x.base*.3048/10)*10} m`:"")+(x.type==="CB"?" (burzowe)":"")).join(", ");return(l||[]).some(x=>x.cover==="NSC")||/\bNSC\b/.test(raw||"")?"bez istotnych chmur":/\b(NCD|CLR|SKC)\b/.test(raw||"")?"bez chmur":""}
+const visText=v=>v===""||v==null?"":/\+$/.test(v)?"ponad 10 km":+v*1.609>=10?"ponad 10 km":+v*1.609<5?`${Math.round(+v*16.09)*100} m`:`${Math.round(+v*1.609)} km`;
+async function loadAirport(force){const a=(s,q)=>pull(s,`?format=json&${q}`,force).then(r=>r.status===204?[]:r.json()); // 204: brak meldunku
+ if(isHome){const[m,t]=await Promise.all([a("metar","ids=EPWR"),a("taf","ids=EPWR").catch(()=>[])]);return m.length?{m:m[0],taf:t[0]||null,km:km(PLACE,m[0])}:null}
+ const{lat,lon}=PLACE,w=Math.min(5,1/Math.max(.2,Math.cos(lat*Math.PI/180))),l=await a("metar",`bbox=${[clamp(lat-1,-90,90),clamp(lon-w,-180,180),clamp(lat+1,-90,90),clamp(lon+w,-180,180)].map(x=>x.toFixed(2))}`),m=l.map(s=>({...s,km:km(PLACE,s)})).filter(s=>s.km<=100).sort((x,y)=>x.km-y.km)[0];
+ return m?{m,taf:(await a("taf",`ids=${encodeURIComponent(m.icaoId)}`).catch(()=>[]))[0]||null,km:m.km}:null}
 
 /* ---------- teraz: stacje, pył, ostrzeżenia, najbliższe godziny ---------- */
 const utc=s=>s?Date.parse(s.replace(" ","T")+"Z"):NaN,fresh=(t,min)=>Date.now()-t<min*6e4,n_=v=>v==null||v===""?null:+v;

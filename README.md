@@ -79,9 +79,11 @@ Zakładka `wroclaw.html` korzysta z siedmiu modeli (ICON-D2, ICON-EU, UKMO, ARPE
 
 - **Teraz:** pomiary IMGW z Wrocławia i pył z dwóch stacji GIOŚ. Gdy pomiaru brakuje albo jest stary, widać wartość z prognozy i podpis „z prognozy”. Zachmurzenie zawsze pochodzi z prognozy. Strzałka pokazuje, co się zmieni w ciągu najbliższych 3 godzin. Tendencja pochodzi z prognozy, bo IMGW podaje tylko bieżący pomiar.
 - **Kiedy wyjść:** rower, bieganie i spacer według limitów porywów, odczuwalnej, opadów i pyłu. Limity zmienia się w **Ustawieniach**.
-- **Godzina po godzinie:** temperatura, odczuwalna, punkt rosy, wilgotność, opady, szansa opadów, zachmurzenie na trzech piętrach, słońce, wiatr, porywy, ciśnienie, widzialność i UV. Zakres wybiera się niezależnie od kafelków dni: przyciskami (24 h, 2, 3 lub 7 dni od teraz), przeciągnięciem pola na pasku tygodnia albo kliknięciem nazwy dnia. Temperatura poniżej zera ma niebieskie tło, a zero znika z osi dopiero wtedy, gdy cały zakres jest cieplejszy niż 10°. Pod wykresami jest tabela z kompletem liczb z tego samego zakresu. Widzialność podają tylko UKMO i GFS, a UV tylko GFS.
+- **Godzina po godzinie:** temperatura, odczuwalna, punkt rosy, wilgotność, opady, szansa opadów, zachmurzenie na trzech piętrach, słońce, wiatr, porywy, ciśnienie, widzialność i UV. Zakres wybiera się niezależnie od kafelków dni: przyciskami (24 h, 2, 3 lub 7 dni od teraz), przeciągnięciem pola na pasku tygodnia albo kliknięciem nazwy dnia. Temperatura poniżej zera ma niebieskie tło, a zero znika z osi dopiero wtedy, gdy cały zakres jest cieplejszy niż 10°. Pod wykresami jest tabela z kompletem liczb z tego samego zakresu. Na wykresie opadów prawa oś to wilgotność względna.
+- **Zachmurzenie:** przekrój chmur od ziemi do 12 km według jednego modelu, ICON (zapasowo GFS). Średnia wielu modeli rozmywałaby warstwy. Pasek „razem” pod przekrojem to średnia wszystkich modeli, więc czasem się od niego różni. Widzialność podają tylko UKMO i GFS, a UV tylko GFS.
 - **Gdzie bliżej słońca:** szansa na słońce we Wrocławiu, na Ślęży, Wielkiej Sowie i Śnieżce, liczona jak na mapie gór. Strona pyta o dokładne miejsce, a mapa uśrednia cztery punkty siatki, więc wyniki mogą się trochę różnić.
 - **Powietrze, pyłki i radar:** prognoza CAMS na 4 dni i radar z ostatnich 2 godzin.
+- **METAR i TAF:** meldunek i prognoza z lotniska Wrocław-Strachowice, w oryginale i po polsku. Dla innych miejsc najbliższe lotnisko do 100 km.
 - **Trafność modeli:** porównanie prognoz sprzed doby z pomiarami z ostatnich 30 dni.
 
 ### Inne miejsce
@@ -116,4 +118,4 @@ Godzina „tu Słońce znika” wynika z modelu terenu do 200 km wokół miejsca
 
 Pogoda: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0; DWD, Met Office, Météo-France, NOAA, Environment Canada, ECMWF). Satelita: EUMETSAT. Szczyty i mapa: © autorzy OpenStreetMap (ODbL), OpenTopoMap (CC-BY-SA), Waymarked Trails. Teren: Tilezen/Mapzen. Opcjonalnie: Mapy.com, © Seznam.cz a.s. i inni.
 
-Zakładka Wrocław: pomiary i ostrzeżenia z IMGW-PIB (dane zostały przetworzone), pył z GIOŚ, jakość powietrza i pyłki z CAMS przez Open-Meteo, pomiary z przeszłości z [Meteostat](https://meteostat.net/), nazwy miejsc z GeoNames i OpenStreetMap (Nominatim), powiaty z GUGiK, radar z [RainViewer](https://www.rainviewer.com/) (do użytku osobistego i edukacyjnego).
+Zakładka Wrocław: pomiary i ostrzeżenia z IMGW-PIB (dane zostały przetworzone), pył z GIOŚ, jakość powietrza i pyłki z CAMS przez Open-Meteo, pomiary z przeszłości z [Meteostat](https://meteostat.net/), nazwy miejsc z GeoNames i OpenStreetMap (Nominatim), powiaty z GUGiK, METAR i TAF z [aviationweather.gov](https://aviationweather.gov/), radar z [RainViewer](https://www.rainviewer.com/) (do użytku osobistego i edukacyjnego).

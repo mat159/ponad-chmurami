@@ -6,7 +6,7 @@ const root=f=>fs.readFileSync(path.join(__dirname,"..",f),"utf8"),plain=x=>JSON.
 function load(now,respond=()=>({}),hash=""){const T=Date.parse(now),urls=[];class FakeDate extends Date{constructor(...a){a.length?super(...a):super(T)}static now(){return T}}
  const ctx={console,Intl,setTimeout,clearTimeout,Date:FakeDate,location:{protocol:"http:",hash},URLSearchParams,Response,Blob,DecompressionStream,TextDecoder,Uint8Array,fetch:async u=>{urls.push(u);const a=respond(u);return a instanceof Response?a:new Response(JSON.stringify(a))}};
  vm.createContext(ctx);vm.runInContext([root("public/sky.js"),root("public/wro-normy.js"),root("public/wro-dane.js"),
-  "globalThis.X={trendOf,TREND,fitRange,hourStep,ticks,tempScale,SRC,PLACE,HOME,isHome,NORMAL,TZ,readPlace,placeHash,km,pickSpots,nearStations,nearPressure,archiveStation,findPlaces,describePoint,loadDust,CITY,MK,MODELS,VARS,NORMY,SPOTS:HOMESPOTS,CLOUD,ACT0,COMMON0,today,off,doy,pull,parseForecast,parseHistory,learn,score,loadScore,blend,hourly,daily,verdict,rate,bestTime,sunChance,parseStation,mergeStations,parseSynop,parseWarnings,parseDust,parseNowcast,loadNow,pmClass,dewPoint}"].join("\n"),ctx);return{...ctx.X,urls}}
+  "globalThis.X={zOfU,uOfZ,section,loadSection,layers,LV,wxText,skyText,visText,loadAirport,trendOf,TREND,fitRange,hourStep,ticks,tempScale,SRC,PLACE,HOME,isHome,NORMAL,TZ,readPlace,placeHash,km,pickSpots,nearStations,nearPressure,archiveStation,findPlaces,describePoint,loadDust,CITY,MK,MODELS,VARS,NORMY,SPOTS:HOMESPOTS,CLOUD,ACT0,COMMON0,today,off,doy,pull,parseForecast,parseHistory,learn,score,loadScore,blend,hourly,daily,verdict,rate,bestTime,sunChance,parseStation,mergeStations,parseSynop,parseWarnings,parseDust,parseNowcast,loadNow,pmClass,dewPoint}"].join("\n"),ctx);return{...ctx.X,urls}}
 const NOW="2027-01-01T19:00:00Z",x=load(NOW);
 const times=(a,n)=>Array.from({length:n},(_,i)=>new Date(Date.parse(a+"T00:00Z")+i*36e5).toISOString().slice(0,16));
 const model=(f={},n=192)=>Object.fromEntries(Object.keys(x.VARS).map(k=>[k,Array.from({length:n},(_,h)=>typeof f[k]==="function"?f[k](h):f[k]??0)]));
@@ -68,6 +68,23 @@ test("zero jest na osi temperatury, chyba że jest wyraźnie ciepło",()=>{
  let s=x.tempScale(2,7,2);assert.ok(s.zero&&s.lo<=-1&&s.hi>7);s=x.tempScale(-12,-4,-12);assert.ok(s.zero&&s.hi>=1&&s.lo<-12);s=x.tempScale(12,27,14);assert.ok(!s.zero&&s.lo>10);assert.ok(x.tempScale(-2,27,14).zero);
  assert.equal(x.tempScale(0,5,0).step,1);assert.equal(x.tempScale(-5,15,-5).step,2);for(const[a,b]of[[2,7],[-20,15],[-3,24]]){const q=x.tempScale(a,b,a),t=plain(x.ticks(q.lo,q.hi,q.step));assert.ok(t.includes(0));assert.ok(t.length>=5&&t.length<=20,String(t.length))}});
 test("podpisy godzin rzedną, gdy zakres jest długi",()=>{assert.deepEqual([50,13.7,7,4,2].map(p=>x.hourStep(p)),[3,3,6,12,24])});
+
+/* ---------- przekrój chmur i lotnisko ---------- */
+const sect=(f,z=l=>(1000-l)*12,n=168)=>{const H={time:times("2027-01-01",n)};for(const l of x.LV){H[`geopotential_height_${l}hPa`]=H.time.map(()=>z(l));H[`cloud_cover_${l}hPa`]=H.time.map((_,h)=>f(l,h))}return H};
+test("przekrój: oś wysokości jest odwracalna, a warstwa leży tam, gdzie w modelu",()=>{
+ for(const z of[0,300,1500,2500,8000,12000])near(x.zOfU(x.uOfZ(z)),z,1e-6);assert.equal(x.uOfZ(-50),0);assert.equal(x.uOfZ(15000),1);
+ const P=x.section(sect(l=>l===850?100:0)),L=x.layers(P[5]);assert.equal(P.length,168);assert.equal(L.length,1);assert.ok(L[0][0]>1400&&L[0][0]<1800&&L[0][1]>1800&&L[0][1]<2200,String(L));assert.equal(x.layers(P[5],50,3000).length,0);assert.deepEqual(plain(x.layers(null)),[])});
+test("przekrój: brak poziomów lub godzin nie psuje reszty, a dane z innego dnia są odrzucane",()=>{
+ const P=x.section(sect((l,h)=>h>=100||l===975?null:80));near(P[50][10],80);assert.equal(P[120],null);assert.throws(()=>x.section(sect(()=>null)),/bez danych/);assert.throws(()=>x.section({...sect(()=>1),time:times("2026-12-31",168)}),/innego dnia/)});
+test("przekrój: gdy ICON nie odpowiada, pokazuje GFS i podaje jego nazwę",async()=>{
+ const a=load(NOW,u=>/icon_seamless/.test(u)?new Response("",{status:502}):{hourly:sect(()=>40)}),r=await a.loadSection();assert.equal(r.name,"GFS");near(r.p[0][0],40)});
+test("METAR i TAF po polsku, a nieznany skrót zostaje bez zmian",()=>{
+ assert.equal(x.wxText("-SHRA"),"słaby przelotny opad: deszcz");assert.equal(x.wxText("+TSRA"),"burza, silny opad: deszcz");assert.equal(x.wxText("RASN BR"),"deszcz i śnieg, zamglenie");assert.equal(x.wxText("FZFG"),"marznąca mgła");assert.equal(x.wxText("-FZDZ"),"słaby marznący opad: mżawka");assert.equal(x.wxText("XXYY"),"XXYY");assert.equal(x.wxText(null),"");
+ assert.equal(x.skyText([],"METAR EPWR 011930Z 12015KT CAVOK"),"bez chmur poniżej 1500 m");assert.equal(x.skyText([{cover:"BKN",base:3000,type:"CB"}]),"przewaga chmur od 910 m (burzowe)");assert.equal(x.skyText([{cover:"NSC",base:null}]),"bez istotnych chmur");assert.equal(x.skyText([],"AUTO 9999 NCD"),"bez chmur");
+ assert.deepEqual(["6+","10+",10,1.86,5,"",null].map(v=>x.visText(v)),["ponad 10 km","ponad 10 km","ponad 10 km","3000 m","8 km","",""])});
+test("lotnisko: najbliższe do 100 km, z TAF albo bez",async()=>{
+ const M=[{icaoId:"DALE",lat:51.2,lon:17.1},{icaoId:"BLIZ",lat:50.5,lon:16.1}],a=load(NOW,u=>/metar/.test(u)?M:new Response(null,{status:204}),"#lat=50.4&lon=16&h=300"),r=await a.loadAirport();assert.equal(r.m.icaoId,"BLIZ");assert.equal(r.taf,null);assert.ok(a.urls.some(u=>/wro\/taf\?.*ids=BLIZ/.test(u)));
+ assert.equal(await load(NOW,()=>new Response(null,{status:204}),"#lat=30&lon=-40").loadAirport(),null);const h=load(NOW,()=>[{icaoId:"EPWR",lat:51.1,lon:16.9}]);assert.equal((await h.loadAirport()).taf.icaoId,"EPWR");assert.ok(h.urls.every(u=>/ids=EPWR/.test(u)))});
 
 /* ---------- miejsce wybrane doraźnie ---------- */
 test("miejsce wraca z adresu, a zły adres otwiera Wrocław",()=>{

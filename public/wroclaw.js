@@ -7,7 +7,7 @@ const fmt=(d,o)=>new Intl.DateTimeFormat("pl",{timeZone:TZ,...o}).format(new Dat
 const clock=t=>new Date(t).toLocaleTimeString("pl",{timeZone:TZ,hour:"2-digit",minute:"2-digit"}),hh=h=>`${h%24}:00`,till=h=>`${h%24||24}:00`,range=(lo,hi,n=1)=>dec(lo,n)===dec(hi,n)?dec(lo,n):`${dec(lo,n)} do ${dec(hi,n)}`;
 const KC=["#3f9e78","#f3c74f","#a63a2c"],KT=["dobrze","na granicy","poza limitem"],KS=["","!","×"];
 
-let SPOTS=isHome?HOMESPOTS:null,F=null,at=0,S=null,X=[],NOW=null,AIR=null,SPOT=null,scoreState="wait",day=hourNow()<17?0:1,busy=false,failed=false;
+let SPOTS=isHome?HOMESPOTS:null,F=null,at=0,S=null,X=[],NOW=null,AIR=null,SPOT=null,SEC=null,MET=null,scoreState="wait",day=hourNow()<17?0:1,busy=false,failed=false;
 const DEF=()=>JSON.parse(JSON.stringify({act:ACT0,common:COMMON0})),cfg=DEF();
 try{const s=JSON.parse(localStorage.getItem("wroclaw")||"null");if(s){for(const k in cfg.act)for(const q of["g","cold","p"])if(ok(s.act?.[k]?.[q]))cfg.act[k][q]=s.act[k][q];for(const q in cfg.common)if(ok(s.common?.[q]))cfg.common[q]=s.common[q]}}catch(e){}
 const pmAt=h=>AIR?.pm25[h]??null,firstHour=d=>d?0:hourNow();
@@ -85,15 +85,15 @@ const dragTo=(k,a,b)=>k==="m"?setRange(a,b):k==="l"?setRange(clamp(Math.round(a)
 $("wctl").onclick=e=>{const b=e.target.closest("button");if(!b)return;const n=+b.dataset.n;if(n===TH)return setRange(0,TH);if(n)return setRange(hourNow(),hourNow()+n,true);const s=Math.min(24,to-from)*(b.id==="wnxt"?1:-1);setRange(from+s,to+s)};
 
 /* ---------- wykresy ---------- */
-const PL=42,PR=6,TOP=18,COLD="#cfe4f7",NIGHT="#f1f2f0";let CW=0;const bw=()=>(CW-PL-PR)/(to-from),xx=i=>PL+(i+.5)*bw(),hx=h=>PL+(clamp(h,from,to)-from)*bw();
+const PL=42,PR=42,TOP=18,COLD="#cfe4f7",NIGHT="#f1f2f0";let CW=0;const bw=()=>(CW-PL-PR)/(to-from),xx=i=>PL+(i+.5)*bw(),hx=h=>PL+(clamp(h,from,to)-from)*bw();
 const nice=(lo,hi,n=3)=>{const s=(hi-lo)/n||1,p=10**Math.floor(Math.log10(s)),q=[1,2,5,10].find(m=>m*p>=s)*p;return ticks(lo,hi,q)};
 function nights(y,h){let s="";for(let d=Math.floor(from/24);d*24<to;d++){const{rise,set}=riseSet(CITY.lat,CITY.lon,d);if(!ok(rise)||!ok(set))continue;for(const[a,b]of[[d*24,rise],[set,d*24+24]])if(hx(b)>hx(a))s+=`<rect x="${hx(a)}" y="${y}" width="${hx(b)-hx(a)}" height="${h}" fill="${NIGHT}"/>`}return s}
-function hours(top,bot){const st=hourStep(bw());let s="";for(let h=Math.ceil(from/st)*st;h<=to;h+=st){const m=h%24===0;s+=`<line x1="${hx(h)}" x2="${hx(h)}" y1="${m?2:top}" y2="${bot}" stroke="${m?"#8fa39c":"#d3ddda"}"/>`;if(hx(h)<CW-PR-8)s+=`<text x="${hx(h)}" y="${bot+14}" text-anchor="middle">${h%24}:00</text>`}
+function hours(top,bot){const st=hourStep(bw());let s="";for(let h=Math.ceil(from/st)*st;h<=to;h+=st){const m=h%24===0;s+=`<line x1="${hx(h)}" x2="${hx(h)}" y1="${m?2:top}" y2="${bot}" stroke="${m?"#8fa39c":"#d3ddda"}"/>`;s+=`<text x="${hx(h)}" y="${bot+14}" text-anchor="middle">${h%24}:00</text>`}
  for(let d=Math.floor(from/24);d*24<to;d++){const a=hx(d*24),w=hx(d*24+24)-a;if(w>72)s+=`<text class="dn" x="${a+5}" y="12">${dayShort(d)}</text>`;else if(w>34)s+=`<text class="dn" x="${a+4}" y="12">${fmt(d,{weekday:"short"})}</text>`}return s}
 const cursor=(top,bot)=>`<line class="cur" y1="${top}" y2="${bot}" stroke="#17332c" stroke-width="1.5"/>`;
-function plot(H,lo,hi,body,{n=4,f=v=>dec(v,0),grid,zero}={}){const bot=H-18,y=v=>bot-(v-lo)/(hi-lo)*(bot-TOP),G=grid||nice(lo,hi,n);
- const g=G.map(v=>zero&&v===0?"":`<line x1="${PL}" x2="${CW-PR}" y1="${y(v)}" y2="${y(v)}" stroke="#d3ddda"/>`+(zero&&Math.abs(y(v)-y(0))<12||G.length>9&&Math.round(v/(G[1]-G[0]))%2?"":`<text x="${PL-6}" y="${y(v)+4}" text-anchor="end">${f(v)}</text>`)).join("");
- const cold=zero?`<rect x="${PL}" y="${y(0)}" width="${CW-PL-PR}" height="${bot-y(0)}" fill="${COLD}" opacity=".85"/>`:"",line0=zero?`<line x1="${PL}" x2="${CW-PR}" y1="${y(0)}" y2="${y(0)}" stroke="#1f6fb5" stroke-width="2.2"/><text class="z0" x="${PL-6}" y="${y(0)+4}" text-anchor="end">0°</text>`:"";
+function plot(H,lo,hi,body,{n=4,f=v=>dec(v,0),grid,zero,right}={}){const bot=H-18,y=v=>bot-(v-lo)/(hi-lo)*(bot-TOP),G=grid||nice(lo,hi,n);
+ const g=G.map(v=>zero&&v===0?"":`<line x1="${PL}" x2="${CW-PR}" y1="${y(v)}" y2="${y(v)}" stroke="#d3ddda"/>`+(zero&&Math.abs(y(v)-y(0))<12||G.length>9&&Math.round(v/(G[1]-G[0]))%2?"":`<text x="${PL-6}" y="${y(v)+4}" text-anchor="end">${f(v)}</text>`+(right?"":`<text x="${CW-PR+6}" y="${y(v)+4}">${f(v)}</text>`))).join("")+(right||"");
+ const cold=zero?`<rect x="${PL}" y="${y(0)}" width="${CW-PL-PR}" height="${bot-y(0)}" fill="${COLD}" opacity=".85"/>`:"",line0=zero?`<line x1="${PL}" x2="${CW-PR}" y1="${y(0)}" y2="${y(0)}" stroke="#1f6fb5" stroke-width="2.2"/><text class="z0" x="${PL-6}" y="${y(0)+4}" text-anchor="end">0°</text><text class="z0" x="${CW-PR+6}" y="${y(0)+4}">0°</text>`:"";
  return svg(CW,H,nights(TOP,bot-TOP)+cold+g+hours(TOP,bot)+line0+body(y,TOP,bot)+cursor(TOP,bot))}
 const line=(H,k,y)=>{let s="",on=false;H.forEach((o,i)=>{if(o&&ok(o[k])){s+=(on?"L":"M")+xx(i).toFixed(1)+" "+y(o[k]).toFixed(1);on=true}else on=false});return s};
 const band=(H,a,b,y)=>{const q=H.map((o,i)=>o&&ok(o[a])&&ok(o[b])?i:-1).filter(i=>i>=0);return q.length?`M${q.map(i=>xx(i).toFixed(1)+" "+y(H[i][b]).toFixed(1)).join("L")}L${q.reverse().map(i=>xx(i).toFixed(1)+" "+y(H[i][a]).toFixed(1)).join("L")}Z`:""};
@@ -106,15 +106,24 @@ const arrow=(x,y,d)=>`<path transform="translate(${x} ${y}) rotate(${Math.round(
 const sw=s=>`<svg class="lgs" viewBox="0 0 28 14" width="28" height="14" aria-hidden="true">${s}</svg>`,swLine=k=>sw(stroke("M2 7H26",k)),swFill=k=>sw(`<rect x="2" y="1" width="24" height="12" ${fill(k)}/>`),swBar=k=>sw(`<rect x="9" y="1" width="10" height="13" rx="1.500" ${fill(k)}/>`),swCap=k=>sw(`<line x1="7" x2="21" y1="7" y2="7" stroke="${CP[k]}" stroke-width="1.800"/>`),swBox=c=>sw(`<rect x="2" y="1" width="24" height="12" fill="${c}"/>`);
 const wetName=o=>o.sn>=.05&&o.t<2?"śnieg":"opady";
 const cloudCol=v=>{const f=v/100,m=(a,b)=>Math.round(a+(b-a)*f);return`rgb(${m(226,85)},${m(238,101)},${m(247,122)})`};
+/* Przekrój: niebo i chmury rysuje canvas, a osie i kursor leżą nad nim w SVG */
+const SKYH=168,CB=[[10,[255,255,255]],[25,[221,225,229]],[45,[182,189,196]],[65,[138,146,155]],[85,[92,101,112]]],DAYSKY="#bcd9ef",NIGHTSKY="#7f97ae",GROUND="#8a7a63";
+const layerText=p=>layers(p,50,PLACE.ele??0).map(([a,b])=>`${dec(a/1e3)}–${dec(b/1e3)} km`).join(", ")||"brak";
+function skyPlot(H){const bot=TOP+SKYH,y=z=>bot-uOfZ(z)*SKYH,b2=bot+22;return`<div class="sky"><canvas style="left:${PL/CW*100}%;width:${(CW-PL-PR)/CW*100}%;top:${TOP}px;height:${SKYH}px"></canvas>`+svg(CW,b2+18,KMS.map(k=>`<line x1="${PL}" x2="${CW-PR}" y1="${y(k*1e3)}" y2="${y(k*1e3)}" stroke="#17332c" opacity=".16"/><text x="${PL-6}" y="${y(k*1e3)+4}" text-anchor="end">${dec(k,k%1?1:0)}</text><text x="${CW-PR+6}" y="${y(k*1e3)+4}">${dec(k,k%1?1:0)}${k===12?" km":""}</text>`).join("")+`<text x="${PL-6}" y="${b2-4}" text-anchor="end">razem</text>`+col(H,(o,i)=>`<rect x="${xx(i)-bw()/2}" y="${bot+6}" width="${bw()+.3}" height="14" fill="${ok(o.c)?cloudCol(o.c):"none"}"/>`)+hours(b2,b2)+cursor(TOP,b2))+"</div>"}
+function paintSky(cv){if(!cv)return;const w=Math.round((CW-PL-PR)*2),h=SKYH*2,g=cv.getContext("2d"),px=t=>(t-from)/(to-from)*w;cv.width=w;cv.height=h;g.fillStyle=DAYSKY;g.fillRect(0,0,w,h);g.fillStyle=NIGHTSKY;
+ for(let d=Math.floor(from/24);d*24<to;d++){const{rise,set}=riseSet(CITY.lat,CITY.lon,d);if(ok(rise)&&ok(set))for(const[a,b]of[[d*24,rise],[set,d*24+24]])g.fillRect(px(a),0,px(b)-px(a),h)}
+ const I=g.getImageData(0,0,w,h),D=I.data;for(let x=0;x<w;x++){const t=clamp(from+(x+.5)/w*(to-from)-.5,0,TH-1),i=Math.floor(t),f=t-i,A=SEC.p[i]||SEC.p[i+1],B=SEC.p[i+1]||A;if(!A)continue;
+  for(let y=0;y<h;y++){const r=(1-(y+.5)/h)*ROWS,j=Math.min(ROWS-1,Math.floor(r)),q=r-j,a=A[j]+(A[j+1]-A[j])*q,v=a+(B[j]+(B[j+1]-B[j])*q-a)*f;if(v<CB[0][0])continue;let k=CB.length-1;while(v<CB[k][0])k--;const c=CB[k][1],o=(y*w+x)*4;D[o]=c[0];D[o+1]=c[1];D[o+2]=c[2]}}
+ g.putImageData(I,0,0);const e=uOfZ(PLACE.ele??0)*h;if(e>0){g.fillStyle=GROUND;g.fillRect(0,h-e,w,e)}}
 const tempOf=H=>{const[a,b]=ext(H,"tlo","thi","t","a","dew");return tempScale(a,b,ext(H,"tlo","t","a")[0])};
 // Nazwa, wykres i legenda: [opis, wartość, symbol]
 const PANELS=[
  ["Temperatura",H=>{const s=tempOf(H);return plot(250,s.lo,s.hi,y=>`<path d="${band(H,"tlo","thi",y)}" ${fill("mod")}/>`+stroke(line(H,"dew",y),"dew")+stroke(line(H,"a",y),"a")+stroke(line(H,"t",y),"t"),{f:v=>dec(v,0)+"°",grid:ticks(s.lo,s.hi,s.step),zero:s.zero})},
   o=>[["temperatura",deg(o.t),swLine("t")],["odczuwalna",deg(o.a),swLine("a")],["punkt rosy",deg(o.dew),swLine("dew")],["rozrzut modeli",range(o.tlo,o.thi)+"°C",swFill("mod")],...(tempOf(X.slice(from,to)).zero?[["poniżej zera","",sw(`<rect x="2" y="2" width="24" height="11" fill="${COLD}"/><line x1="2" x2="26" y1="2" y2="2" stroke="#1f6fb5" stroke-width="2.200"/>`)]]:[]),["noc","",swBox("#e3e5e1")]]],
- ["Opady",H=>{const b=Math.max(1,ext(H,"phi")[1]*1.1);return plot(140,0,b,(y,t,z)=>col(H,(o,i)=>ok(o.p)?bar(i,y(o.p),z-y(o.p),"p")+(o.phi>=.1?capAt(i,y(o.phi),"phi"):""):""),{n:5,f:v=>dec(v,v%1?1:0)})},
-  o=>[["średnia modeli",unit(o.p,"mm",2),swBar("p")],["najwyższy model",unit(o.phi,"mm",1),swCap("phi")],["",`${o.wet} z ${o.n} modeli widzi ${wetName(o)}`],["szansa",unit(o.pp,"%")],...(o.sn>=.05?[["śnieg",unit(o.sn,"cm",1)]]:[]),...(o.storm?[["burza w modelach",String(o.storm)]]:[])]],
- ["Zachmurzenie",H=>{const R=[["ch","wys."],["cm","śred."],["cl","nis."],["c","razem"]],gap=bw()>6?1:0,yr=r=>TOP+r*19+(r===3?4:0),bot=yr(3)+18;return svg(CW,bot+18,R.map(([k,n],r)=>`<text x="${PL-6}" y="${yr(r)+13}" text-anchor="end">${n}</text>`+col(H,(o,i)=>`<rect x="${xx(i)-bw()/2+gap/2}" y="${yr(r)}" width="${bw()-gap+(gap?0:.3)}" height="17" fill="${ok(o[k])?cloudCol(o[k]):"none"}"/>`)).join("")+hours(bot,bot+2)+cursor(TOP,bot))},
-  o=>[["razem",unit(o.c,"%"),ok(o.c)?swBox(cloudCol(o.c)):""],["wysokie",unit(o.ch,"%"),ok(o.ch)?swBox(cloudCol(o.ch)):""],["średnie",unit(o.cm,"%"),ok(o.cm)?swBox(cloudCol(o.cm)):""],["niskie",unit(o.cl,"%"),ok(o.cl)?swBox(cloudCol(o.cl)):""],["słońce w tej godzinie",unit(o.sun,"min")]]],
+ ["Opady",H=>{const b=Math.max(1,ext(H,"phi")[1]*1.1);return plot(140,0,b,(y,t,z)=>col(H,(o,i)=>ok(o.p)?bar(i,y(o.p),z-y(o.p),"p")+(o.phi>=.1?capAt(i,y(o.phi),"phi"):""):"")+stroke(line(H,"hum",v=>z-v/100*(z-t)),"hum"),{n:5,f:v=>dec(v,v%1?1:0),right:[0,25,50,75,100].map(v=>`<text class="rh" x="${CW-PR+6}" y="${122-v/100*(122-TOP)+4}">${v}%</text>`).join("")})},
+  o=>[["średnia modeli",unit(o.p,"mm",2),swBar("p")],["najwyższy model",unit(o.phi,"mm",1),swCap("phi")],["wilgotność względna",unit(o.hum,"%"),swLine("hum")],["",`${o.wet} z ${o.n} modeli widzi ${wetName(o)}`],["szansa",unit(o.pp,"%")],...(o.sn>=.05?[["śnieg",unit(o.sn,"cm",1)]]:[]),...(o.storm?[["burza w modelach",String(o.storm)]]:[])]],
+ ["Zachmurzenie",H=>{if(SEC)return skyPlot(H);const R=[["ch","wys."],["cm","śred."],["cl","nis."],["c","razem"]],gap=bw()>6?1:0,yr=r=>TOP+r*19+(r===3?4:0),bot=yr(3)+18;return svg(CW,bot+18,R.map(([k,n],r)=>`<text x="${PL-6}" y="${yr(r)+13}" text-anchor="end">${n}</text>`+col(H,(o,i)=>`<rect x="${xx(i)-bw()/2+gap/2}" y="${yr(r)}" width="${bw()-gap+(gap?0:.3)}" height="17" fill="${ok(o[k])?cloudCol(o[k]):"none"}"/>`)).join("")+hours(bot,bot+2)+cursor(TOP,bot))},
+  o=>SEC?[["razem, średnia modeli",unit(o.c,"%"),ok(o.c)?swBox(cloudCol(o.c)):""],["warstwy od 50%",layerText(SEC.p[o.h])],[`model ${SEC.name}, od`,CB.map(b=>b[0]).join(", ")+"%",`<svg class="lgs" viewBox="0 0 80 14" width="80" height="14" aria-hidden="true">${CB.map((b,i)=>`<rect x="${i*16}" y="1" width="16" height="12" fill="rgb(${b[1]})" stroke="#8fa39c" stroke-width=".6"/>`).join("")}</svg>`],["słońce w tej godzinie",unit(o.sun,"min")]]:[["razem",unit(o.c,"%"),ok(o.c)?swBox(cloudCol(o.c)):""],["wysokie",unit(o.ch,"%"),ok(o.ch)?swBox(cloudCol(o.ch)):""],["średnie",unit(o.cm,"%"),ok(o.cm)?swBox(cloudCol(o.cm)):""],["niskie",unit(o.cl,"%"),ok(o.cl)?swBox(cloudCol(o.cl)):""],["słońce w tej godzinie",unit(o.sun,"min")]],d=>SEC&&paintSky(d.querySelector("canvas"))],
  ["Wilgotność",H=>{const a=Math.min(40,Math.floor((ext(H,"hlo")[0]-3)/10)*10);return plot(140,a,100,y=>`<path d="${band(H,"hlo","hhi",y)}" ${fill("hmod")}/>`+stroke(line(H,"hum",y),"hum"),{n:8,f:v=>dec(v,0)+"%"})},
   o=>[["wilgotność",unit(o.hum,"%"),swLine("hum")],["rozrzut modeli",ok(o.hlo)?range(o.hlo,o.hhi,0)+"%":"brak",swFill("hmod")],["widzialność",ok(o.vis)?(o.vis>=1e4?"ponad 10 km":unit(o.vis/1e3,"km",1)):"brak"],...(o.fog?[["mgła w modelach",String(o.fog)]]:[])]],
  ["Wiatr",H=>{const b=Math.max(30,ext(H,"ghi")[1]*1.05),e=Math.ceil(15/bw());return plot(170,0,b,(y,t,z)=>col(H,(o,i)=>ok(o.g)?bar(i,y(o.g),z-y(o.g),"g")+capAt(i,y(o.ghi),"ghi"):"")+stroke(line(H,"w",y),"w")+col(H,(o,i)=>ok(o.wd)&&i%e===0?arrow(xx(i),z-9,o.wd):""),{n:8})},
@@ -127,7 +136,7 @@ function drawTable(){if(!$("wtab").open)return;const T=$("wtable"),th=el("thead"
 const markRow=()=>document.querySelectorAll("#wtable tbody tr").forEach(r=>r.classList.toggle("on",+r.dataset.h===cur));
 function drawHours(){const B=$("wcharts"),n=hourNow();if(live&&from!==n)[from,to]=fitRange(n,n+to-from);const H=X.slice(from,to);if(!(cur>=from&&cur<to))cur=n>=from&&n<to?n:from+(to-from>>1);
  CW=Math.max(300,B.clientWidth);placeWindow();B.replaceChildren();if(!H.some(Boolean))return B.append(el("p","","Na ten zakres nie ma prognozy."));
- for(const[name,f]of PANELS){const d=el("div","pan"),h=el("header");d.innerHTML=f(H);h.append(el("b","",name));d.prepend(h);const s=d.querySelector(":scope>svg"),pick=e=>{const r=s.getBoundingClientRect();setCur(from+Math.floor(((e.clientX-r.left)/r.width*CW-PL)/bw()))};s.onclick=pick;s.onpointermove=e=>{if(e.pointerType==="mouse"||e.buttons)pick(e)};B.append(d)}
+ for(const[name,f,,after]of PANELS){const d=el("div","pan"),h=el("header");d.innerHTML=f(H);h.append(el("b","",name));d.prepend(h);const s=d.querySelector("svg:not(.lgs)"),pick=e=>{const r=s.getBoundingClientRect();setCur(from+Math.floor(((e.clientX-r.left)/r.width*CW-PL)/bw()))};s.onclick=pick;s.onpointermove=e=>{if(e.pointerType==="mouse"||e.buttons)pick(e)};B.append(d);after?.(d)}
  drawTable();drawCur()}
 const setCur=h=>{h=clamp(h,from,to-1);if(h!==cur){cur=h;drawCur()}};
 function drawCur(){const o=X[cur],L=$("whlab"),d=Math.floor(cur/24),x=xx(cur-from);L.textContent=`${d<2?dayWord(d):cap(fmt(d,{weekday:"long"}))} ${dateNum(d)}, ${cur%24}:00`;for(const[k,v]of[["min",from],["max",to-1],["now",cur],["text",L.textContent+(o?`, ${deg(o.t)}, opady ${unit(o.p,"mm",1)}, wiatr ${unit(o.w,"km/h")}`:"")]])L.setAttribute("aria-value"+k,v);
@@ -166,6 +175,18 @@ function drawAir(){const B=$("wair");B.replaceChildren();for(const d of NOW?.dus
  const hi=Math.max(...p),h=AIR.pm25.slice(day*24,day*24+24).indexOf(hi);B.append(el("p","",`PM2,5: średnio ${dec(avg(p),0)}, najwyżej ${dec(hi,0)} µg/m³ ok. ${h}:00 (${PMTXT[pmClass("pm25",hi)]}). PM10: najwyżej ${dec(Math.max(...H("pm10")),0)}. ${[["o3","Ozon"],["no2","NO₂"]].filter(([k])=>H(k).length).map(([k,n])=>`${n}: najwyżej ${dec(Math.max(...H(k)),0)}.`).join(" ")}`));
  B.append(el("h3","","Pyłki"));const q=AIR.pollen.map(x=>({name:x.name,v:x.v.slice(day*24,day*24+24).filter(ok)})),P=q.filter(x=>x.v.length).map(x=>({name:x.name,v:Math.max(...x.v)})).filter(x=>x.v>=1).sort((a,b)=>b.v-a.v);
  B.append(el("p","",!q.some(x=>x.v.length)?"Na ten dzień nie ma prognozy pyłków.":P.length?`Najwyżej w ciągu dnia, ziaren na m³: ${P.map(x=>`${x.name} ${dec(x.v,0)}`).join(", ")}.`:"Nic nie pyli: olsza, brzoza, trawy, bylica i ambrozja poniżej 1 ziarna na m³."))}
+
+/* ---------- lotnisko ---------- */
+const stamp=t=>{const d=isoDay(new Date(t));return(d===today?"":new Date(t).toLocaleDateString("pl",{timeZone:TZ,weekday:"short"})+" ")+clock(t)},span=(a,b)=>`${stamp(a*1e3)} – ${stamp(b*1e3)}`;
+const ktText=o=>!ok(o.wspd)?"":o.wspd===0?"cisza":`wiatr ${o.wdir==="VRB"||!ok(+o.wdir)?"zmienny":compass(+o.wdir)} ${dec(o.wspd*1.852,0)} km/h${ok(o.wgst)?`, porywy ${dec(o.wgst*1.852,0)}`:""}`;
+const metText=(o,raw)=>[ktText(o),visText(o.visib)&&`widzialność ${visText(o.visib)}`,wxText(raw||o.fcstChange?o.wxString:(o.wxString||"").replace("NSW","")),skyText(o.clouds,raw)].filter(Boolean).join(", ");
+const CHG={TEMPO:"Chwilami",BECMG:"Zmiana na stałe",PROB:"Możliwe",FM:"Dalej"};
+function drawAirport(){const B=$("wmet");B.replaceChildren();if(!MET){B.append(el("p","",MET===null?"Pobieram meldunek…":MET===false?"Nie udało się pobrać meldunku z lotniska.":""));return}
+ if(MET.none){B.append(el("p","","W promieniu 100 km żadne lotnisko nie podaje teraz METAR."));return}
+ const{m,taf}=MET,name=isHome?"Wrocław-Strachowice":(m.name||"").split(/ (?:Arpt|Airport|Intl)|,|\//)[0]||m.icaoId,a=el("div"),b=el("div");
+ a.append(el("h3","",`METAR, pomiar z ${stamp(m.obsTime*1e3)}`),el("code","",m.rawOb),el("p","",cap([metText(m,m.rawOb),ok(m.temp)&&`${dec(m.temp,0)}°C`,ok(m.dewp)&&`punkt rosy ${dec(m.dewp,0)}°C`,ok(m.altim)&&`${dec(m.altim,0)} hPa`].filter(Boolean).join(", "))+"."),el("p","",`${name} (${m.icaoId})${isHome?"":`, ${dec(MET.km,0)} km stąd`}. METAR to meldunek dla pilotów, zwykle co pół godziny. Wysokość chmur liczy się od poziomu lotniska.`));
+ b.append(el("h3","",taf?`TAF, prognoza na ${span(taf.validTimeFrom,taf.validTimeTo)}`:"TAF"));if(!taf)b.append(el("p","","To lotnisko nie ma teraz prognozy TAF."));else{const u=el("ul");for(const f of taf.fcsts){const t=metText(f,"");if(!t)continue;const i=el("li"),w=f.fcstChange?CHG[f.fcstChange]||f.fcstChange:"";i.append(el("b","",span(f.timeFrom,f.fcstChange==="BECMG"&&f.timeBec?f.timeBec:f.timeTo)),el("span","",cap(`${w}${ok(f.probability)?`${w?" (":"prawdopodobieństwo "}${f.probability}%${w?")":""}`:""}${w||ok(f.probability)?": ":""}${t}`)));u.append(i)}b.append(el("code","",taf.rawTAF),u)}
+ B.append(a,b)}
 
 /* ---------- trafność ---------- */
 function drawScore(){const B=$("wscore"),T=$("wscoret");B.replaceChildren();if(!S){T.textContent=scoreState==="none"?"W promieniu 50 km nie ma stacji z archiwum pomiarów na podobnej wysokości. Prognoza jest tu zwykłą średnią modeli, bez poprawek.":scoreState==="wait"?"Porównuję prognozy z pomiarami z ostatnich 30 dni…":"Nie udało się pobrać pomiarów z przeszłości. Prognoza jest teraz zwykłą średnią modeli, bez poprawek.";return}
@@ -217,14 +238,16 @@ $("wfind").onsubmit=async e=>{e.preventDefault();if(!found.length)await find();i
 
 /* ---------- całość i odświeżanie ---------- */
 const safe=f=>{try{f()}catch(e){console.error(e)}}; // błąd jednej części nie może zabrać reszty strony
-function draw(){if(F)X=hourly(F,S);safe(drawAnswer);safe(drawWarn);safe(drawNow);if(F){safe(drawDays);safe(drawOut);safe(drawSum);safe(drawOver);safe(drawHours)}safe(drawSpots);safe(drawAir);safe(drawScore);
+function draw(){if(F)X=hourly(F,S);safe(drawAnswer);safe(drawWarn);safe(drawNow);if(F){safe(drawDays);safe(drawOut);safe(drawSum);safe(drawOver);safe(drawHours)}safe(drawSpots);safe(drawAir);safe(drawAirport);safe(drawScore);
  const miss=F&&isHome?MK.filter(m=>!F[m]):[];$("wgap").hidden=!(failed&&F||miss.length);$("wgap").textContent=failed&&F?"Nie udało się odświeżyć prognozy. Widzisz poprzednią.":miss.length?`Brakuje modeli: ${miss.map(m=>MODELS[m].name).join(", ")}.`:"";$("wstamp").textContent=busy?"Odświeżam…":at?`Prognoza pobrana ${clock(at)}`:"";$("wref").classList.toggle("busy",busy)}
-let lastF=0,lastN=0,lastS=0,lastX=0,again;
+let lastC=0,lastM=0,lastF=0,lastN=0,lastS=0,lastX=0,again;
 async function load(force){if(busy)return;const age=(t,m)=>force||Date.now()-t>m*6e4,jobs=[];clearTimeout(again);
  if(age(lastF,60)){busy=true;jobs.push(loadForecast(force).then(r=>{F=r.m;at=r.at;lastF=Date.now();failed=false;if(r.old)again=setTimeout(()=>{lastF=0;load()},9e3)},e=>{failed=true;console.warn(e);again=setTimeout(load,65e3)}).finally(()=>{busy=false;draw()}));jobs.push(loadAir(force).then(a=>AIR=a,()=>AIR??=false).then(draw))}
  if(age(lastN,10)){lastN=Date.now();jobs.push(loadNow(force).then(n=>{NOW=n;draw()}))}
+ if(age(lastM,10)){lastM=Date.now();jobs.push(loadAirport(force).then(m=>MET=m||{none:true},e=>{console.warn(e);MET||=false}).then(()=>safe(drawAirport)))}
  if(age(lastX,360)){lastX=Date.now();jobs.push(loadScore(false).then(s=>{S=s;if(!s)scoreState="none";draw()},e=>{console.warn(e);lastX=0;scoreState="error";draw()}))}
  if(radarAt&&age(radarAt,10))jobs.push(loadRadar(force));draw();await Promise.all(jobs);
+ if(age(lastC,60)){lastC=Date.now();loadSection(force).then(s=>{SEC=s;if(F)safe(drawHours)},e=>{console.warn(e);lastC=0})}
  if(age(lastS,60)){lastS=Date.now();findSpots().then(l=>l.length?loadSpots(l,force):null).then(s=>{SPOT=s;draw()},e=>{console.warn(e);lastS=0;SPOT||=false;draw()})}}
 $("wref").onclick=()=>load(true);
 let rz,rw=innerWidth;addEventListener("resize",()=>{if(innerWidth===rw)return;rw=innerWidth;clearTimeout(rz);rz=setTimeout(draw,150)});
