@@ -140,8 +140,8 @@ function drawHours(){const B=$("wcharts"),n=hourNow();if(live&&from!==n)[from,to
  drawTable();drawCur()}
 const setCur=h=>{h=clamp(h,from,to-1);if(h!==cur){cur=h;drawCur()}};
 function drawCur(){const o=X[cur],L=$("whlab"),d=Math.floor(cur/24),x=xx(cur-from);L.textContent=`${d<2?dayWord(d):cap(fmt(d,{weekday:"long"}))} ${dateNum(d)}, ${cur%24}:00`;for(const[k,v]of[["min",from],["max",to-1],["now",cur],["text",L.textContent+(o?`, ${deg(o.t)}, opady ${unit(o.p,"mm",1)}, wiatr ${unit(o.w,"km/h")}`:"")]])L.setAttribute("aria-value"+k,v);
- document.querySelectorAll(".pan .cur").forEach(l=>{l.setAttribute("x1",x);l.setAttribute("x2",x)});
- document.querySelectorAll(".pan header").forEach((h,i)=>{while(h.children.length>1)h.lastChild.remove();if(o)for(const[t,v,s]of PANELS[i][2](o)){const q=el("span");if(s)q.innerHTML=s;q.append(t);if(v)q.append(t?" ":"",el("strong","",v));h.append(q)}});markRow()}
+ document.querySelectorAll("#wcharts .cur").forEach(l=>{l.setAttribute("x1",x);l.setAttribute("x2",x)});
+ document.querySelectorAll("#wcharts .pan header").forEach((h,i)=>{while(h.children.length>1)h.lastChild.remove();if(o)for(const[t,v,s]of PANELS[i][2](o)){const q=el("span");if(s)q.innerHTML=s;q.append(t);if(v)q.append(t?" ":"",el("strong","",v));h.append(q)}});markRow()}
 $("whlab").onkeydown=e=>{const s={ArrowLeft:-1,ArrowDown:-1,ArrowRight:1,ArrowUp:1}[e.key];if(s){e.preventDefault();setCur(cur+s)}};$("wtab").ontoggle=drawTable;
 
 /* ---------- doba w liczbach ---------- */
@@ -246,7 +246,7 @@ const skewAtY=e=>{const q=$("wsk").firstElementChild;if(!q)return;const B=q.getB
 $("wsk").onpointermove=e=>{if(e.pointerType==="mouse")skewAtY(e)};$("wsk").onclick=skewAtY;
 $("wskr").onkeydown=e=>{const s=Math.max(1,Math.round((skL?.length||0)/40)),d={ArrowUp:s,ArrowRight:s,ArrowDown:-s,ArrowLeft:-s}[e.key];if(!d||!skL)return;e.preventDefault();skewCursor(clamp(skI+d,0,skL.length-1))};
 const capeText=c=>c<100?"bez warunków do burz":c<500?"słaba chwiejność":c<1500?"umiarkowana chwiejność":c<2500?"duża chwiejność":"bardzo duża chwiejność",r10=v=>dec(Math.round(v/10)*10,0);
-function drawSkew(){const meas=SK.mode==="meas",M=SK.meas,F_=SK.fc,L=meas?M&&M.L:F_&&modelSonde(F_.d,SK.h);
+function drawSkew(){HOOK.skew.forEach(safe);const meas=SK.mode==="meas",M=SK.meas,F_=SK.fc,L=meas?M&&M.L:F_&&modelSonde(F_.d,SK.h);
  for(const b of $("wskc").querySelectorAll("button")){b.setAttribute("aria-pressed",b.dataset.m===SK.mode);if(b.dataset.m==="meas")b.hidden=!hasSonde}
  $("wskl").hidden=meas;$("wskh").value=SK.h;$("wsko").textContent=point(SK.h);$("wskh").setAttribute("aria-valuetext",point(SK.h));$("wskw").hidden=!L;
  if(!L)return $("wskt").textContent=(meas?M:F_)===false?"Nie udało się pobrać profilu. Spróbuj później przyciskiem Odśwież.":meas||F_===null?"Pobieram profil…":"Model nie podaje profilu dla tej godziny.";
@@ -256,12 +256,14 @@ function drawSkew(){const meas=SK.mode==="meas",M=SK.meas,F_=SK.fc,L=meas?M&&M.L
   row("Inwersja do 3 km",s.inv?`+${dec(s.inv.dt)}°`:"brak",s.inv?`od ${r10(s.inv.lo)} do ${r10(s.inv.hi)} m n.p.m.`:""),
   row("Podstawa chmur kłębiastych",s.lcl?`ok. ${r10(s.lcl.z)} m`:"brak danych",s.lcl?"nad ziemią, gdyby się tworzyły":""),row("Energia dla burz (CAPE)",ok(s.cape)?`${dec(s.cape,0)} J/kg`:"brak danych",ok(s.cape)?capeText(s.cape):""),
   row("Woda w słupie powietrza",`${dec(s.pw)} mm`),row("Wiatr 1500 m nad ziemią",ok(wi.ws)?`${dec(wi.ws*3.6,0)} km/h`:"brak danych",ok(wi.wd)?compass(wi.wd):""));
- const T=$("wskq"),near=p=>skL.reduce((a,c)=>Math.abs(c.p-p)<Math.abs(a.p-p)?c:a),tr=(c,t)=>{const r=el("tr");c.forEach(v=>r.append(el(t,"",v)));return r};T.replaceChildren(tr(["hPa","m n.p.m.","Temp. °C","Rosa °C","Wiatr km/h"],"th"),...[...new Set([z,...PLV.filter(p=>p<z.p-4).map(near)])].map(o=>tr([dec(o.p,0),dec(o.z,0),f1(o.t),f1(o.td),ok(o.ws)&&ok(o.wd)?`${compass(o.wd)} ${dec(o.ws*3.6,0)}`:"–"],"td")))}
+ const T=$("wskq"),near=p=>skL.reduce((a,c)=>Math.abs(c.p-p)<Math.abs(a.p-p)?c:a),tr=(c,t)=>{const r=el("tr");c.forEach(v=>r.append(el(t,"",v)));return r};T.replaceChildren(tr(["hPa","m n.p.m.","Temp. °C","Rosa °C","Wiatr km/h"],"th"),...[...new Set([z,...PLV.filter(p=>p<z.p-4).map(near)])].map(o=>tr([dec(o.p,0),dec(o.z,0),f1(o.t),f1(o.td),ok(o.ws)&&ok(o.wd)?`${compass(o.wd)} ${dec(o.ws*3.6,0)}`:"–"],"td")));HOOK.prof?.(L,s)}
 const lg=(c,d="")=>`<svg width="28" height="10" viewBox="0 0 28 10" aria-hidden="true"><path d="M1 5H27" stroke="${c}" stroke-width="2.200"${d}/></svg>`;
 $("wskk").innerHTML=`<li>${lg(SKT)}temperatura</li><li>${lg(SKD)}punkt rosy</li><li>${lg(SKP,' stroke-dasharray="5 4"')}powietrze unoszone od ziemi</li><li>${lg("#ecd9bd")}adiabaty suche</li><li>${lg("#bfd8c4")}adiabaty wilgotne</li>`;
-async function loadSkew(force){skewAt=Date.now();SK.err="";SK.meas||=null;SK.fc||=null;drawSkew();await Promise.all([hasSonde&&loadSonde().then(m=>{SK.meas=m},e=>{console.warn(e);if(!SK.meas){SK.meas=false;if(SK.mode==="meas"){SK.mode="fc";SK.err="Nie udało się pobrać pomiaru z balonu. "}}}).then(()=>safe(drawSkew)),
+async function loadSkew(force){if(!force&&skewAt&&Date.now()-skewAt<3e5)return;skewAt=Date.now();SK.err="";SK.meas||=null;SK.fc||=null;drawSkew();await Promise.all([hasSonde&&loadSonde().then(m=>{SK.meas=m;if(SK.auto){SK.mode="meas";SK.auto=false}},e=>{console.warn(e);if(!SK.meas){SK.meas=false;if(SK.mode==="meas"){SK.mode="fc";SK.auto=true;SK.err="Nie udało się pobrać pomiaru z balonu. "}}}).then(()=>safe(drawSkew)),
   loadModelSonde(force).then(f=>{SK.fc=f},e=>{console.warn(e);SK.fc||=false}).then(()=>safe(drawSkew))])}
-$("wskc").onclick=e=>{const m=e.target.closest("button")?.dataset.m;if(!m)return;SK.mode=m;SK.err="";drawSkew()};$("wskh").oninput=e=>{SK.h=+e.target.value;drawSkew()};
+$("wskc").onclick=e=>{const m=e.target.closest("button")?.dataset.m;if(!m)return;SK.mode=m;SK.auto=false;SK.err="";drawSkew()};$("wskh").oninput=e=>{SK.h=+e.target.value;drawSkew()};
+
+const HOOK={skew:[],load:[],size:[]}; // tu dopina się wro-zaaw.js
 
 /* ---------- ustawienia ---------- */
 const FIELDS=[["g","Porywy do, km/h",10,120,5],["cold","Odczuwalna od, °C",-30,20,1],["p","Opady do, mm/h",0,5,.1]],COMM=[["hot","Odczuwalna do, °C",20,45,1],["pm","PM2,5 do, µg/m³",10,150,5]];
@@ -302,11 +304,11 @@ async function load(force){if(busy)return;const age=(t,m)=>force||Date.now()-t>m
  if(age(lastM,10)){lastM=Date.now();jobs.push(loadAirport(force).then(m=>MET=m||{none:true},e=>{console.warn(e);MET||=false}).then(()=>safe(drawAirport)))}
  if(age(lastX,360)){lastX=Date.now();jobs.push(loadScore(false).then(s=>{S=s;if(!s)scoreState="none";draw()},e=>{console.warn(e);lastX=0;scoreState="error";draw()}))}
  if(radarAt&&age(radarAt,10))jobs.push(loadRadar(force));if(chartOn&&age(chartAt,30))loadSynop(); // mapa i sondaż bez wymuszania: serwer i tak pyta o nowsze co 10 i 60 minut
- if(skewAt&&age(skewAt,30))loadSkew(force);draw();await Promise.all(jobs);
+ if(skewAt&&age(skewAt,30))loadSkew(force);HOOK.load.forEach(f=>f(age,force));draw();await Promise.all(jobs);
  if(age(lastC,60)){lastC=Date.now();loadSection(force).then(s=>{SEC=s;if(F)safe(drawHours)},e=>{console.warn(e);lastC=0})}
  if(age(lastS,60)){lastS=Date.now();findSpots().then(l=>l.length?loadSpots(l,force):null).then(s=>{SPOT=s;draw()},e=>{console.warn(e);lastS=0;SPOT||=false;draw()})}}
 $("wref").onclick=()=>load(true);
-let rz,rw=innerWidth;addEventListener("resize",()=>{if(innerWidth===rw)return;rw=innerWidth;clearTimeout(rz);rz=setTimeout(()=>{draw();if(skewAt)safe(drawSkew)},150)});
+let rz,rw=innerWidth;addEventListener("resize",()=>{if(innerWidth===rw)return;rw=innerWidth;clearTimeout(rz);rz=setTimeout(()=>{draw();if(skewAt)safe(drawSkew);HOOK.size.forEach(safe)},150)});
 const tick=()=>{if(document.hidden)return;if(isoDay(new Date())!==today)return location.reload();load()};document.addEventListener("visibilitychange",tick);setInterval(tick,3e5);
 new IntersectionObserver((e,o)=>{if(e.some(x=>x.isIntersecting)){o.disconnect();loadRadar()}},{rootMargin:"300px"}).observe($("wmap"));
 for(const[i,f]of[["wsynt",()=>loadSynop()],["wskc",()=>loadSkew()]])new IntersectionObserver((e,o)=>{if(e.some(x=>x.isIntersecting)){o.disconnect();f()}},{rootMargin:"500px"}).observe($(i));

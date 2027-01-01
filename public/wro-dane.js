@@ -36,9 +36,10 @@ const SRC={prognoza:["api/forecast","https://api.open-meteo.com/v1/forecast"],te
  historia:["api/wro/historia/","https://data.meteostat.net/hourly/"],stacje:["api/wro/stacje",IMGW+"meteo"],synop:["api/wro/synop",IMGW+"synop"],
  ostrzezenia:["api/wro/ostrzezenia",IMGW+"warningsmeteo"],pyl:["api/wro/pyl/",GIOS+"data/getData/"],gios:["api/wro/gios",GIOS+"station/findAll?size=500"],stanowiska:["api/wro/stanowiska/",GIOS+"station/sensors/"],
  powiat:["api/wro/powiat?xy=","https://uldk.gugik.gov.pl/?request=GetCountyByXY&result=teryt,county,voivodeship&xy="],szukaj:["api/wro/szukaj","https://geocoding-api.open-meteo.com/v1/search"],nazwa:["api/wro/nazwa","https://nominatim.openstreetmap.org/reverse"],wysokosc:["api/wro/wysokosc","https://api.open-meteo.com/v1/elevation"],metar:["api/wro/metar",AVW+"metar"],taf:["api/wro/taf",AVW+"taf"],
- mapa:["api/wro/mapa","https://www.dwd.de/DWD/wetter/wv_spez/hobbymet/wetterkarten/bwk_bodendruck_na_ana.png"],sondaz:["api/wro/sondaz/","https://weather.uwyo.edu/wsgi/sounding?id=12425&src=UNKNOWN&type=TEXT:CSV&datetime="],radar:["api/wro/radar","https://api.rainviewer.com/public/weather-maps.json"]};
+ mapa:["api/wro/mapa","https://www.dwd.de/DWD/wetter/wv_spez/hobbymet/wetterkarten/bwk_bodendruck_na_ana.png"],sondaz:["api/wro/sondaz/","https://weather.uwyo.edu/wsgi/sounding?id=12425&src=UNKNOWN&type=TEXT:CSV&datetime="],
+ wiazka:["api/wro/wiazka","https://ensemble-api.open-meteo.com/v1/ensemble"],satelita:["api/wro/satelita/","https://view.eumetsat.int/geoserver/"],radar:["api/wro/radar","https://api.rainviewer.com/public/weather-maps.json"]};
 // Open-Meteo odrzuca zbyt wiele równoczesnych zapytań z jednego adresu: najwyżej 3 naraz i ponowienie po odmowie
-let omBusy=0;const omWait=[],OM=new Set(["prognoza","teraz","powietrze","przeszle"]);
+let omBusy=0;const omWait=[],OM=new Set(["prognoza","teraz","powietrze","przeszle","wiazka"]);
 async function pull(src,tail="",force){const go=()=>fetch(SRC[src][PROXY?0:1]+tail,{cache:force?"reload":"default",headers:PROXY&&force?{"X-Refresh":"1"}:{}});let r;
  if(!OM.has(src))r=await go();else{if(omBusy>=3)await new Promise(f=>omWait.push(f));else omBusy++;
   try{for(let n=1;;n++){r=await go();if(r.status!==429||n>4||!/concurrent/i.test(await r.clone().text()))break;await new Promise(f=>setTimeout(f,400*n+Math.random()*400))}}finally{omWait.length?omWait.shift()():omBusy--}}
@@ -214,10 +215,47 @@ function soundingStats(L){const s=L[0],top=L[L.length-1].p,mix=o=>ok(o.td)?mixOf
  const zero=[];for(let i=1;i<L.length;i++){const a=L[i-1],b=L[i];if(a.t>0!==b.t>0)zero.push(a.z+(b.z-a.z)*a.t/(a.t-b.t))}
  let inv=null,lo=s,hi=s;for(const o of L){if(o.z-s.z>3e3)break;if(o.t>hi.t)hi=o;else if(o.t<hi.t-.3||o.t<lo.t)lo=hi=o;if(hi.t-lo.t>=1&&(!inv||hi.t-lo.t>inv.dt))inv={lo:lo.z,hi:hi.z,dt:hi.t-lo.t}} // najsilniejszy wzrost temperatury z wysokością
  // Cząstka powietrza wymieszana z dolnych 500 m, tak jak w zestawieniach Uniwersytetu Wyoming
- let n=0,th=0,w=0;for(let p=s.p;p>top;p-=2){const o=levelAt(L,p);if(o.z-s.z>500)break;if(!ok(o.td))continue;n++;th+=thetaOf(o.t,p);w+=mix(o)}if(!n)return{pw,zero,inv,wind,path:[],lcl:null,cape:null};th/=n;w/=n;
+ let n=0,th=0,w=0;for(let p=s.p;p>top;p-=2){const o=levelAt(L,p);if(o.z-s.z>500)break;if(!ok(o.td))continue;n++;th+=thetaOf(o.t,p);w+=mix(o)}if(!n)return{pw,zero,inv,wind,path:[],lcl:null,cape:null,cin:null};th/=n;w/=n;
  const t0=dryT(th,s.p),K=t0+273.15,D=dewOfMix(w,s.p)+273.15,TL=1/(1/(D-56)+Math.log(K/D)/800)+56,pl=Math.min(s.p,s.p*(Math.min(TL,K)/K)**(1/KAP)),path=[[s.p,t0],[pl,dryT(th,pl)]],base=levelAt(L,pl);
- let cape=0,t=dryT(th,pl),q=pl;for(let p=pl-5;p>top;p-=5){t=moistStep(t,q,p);const e=levelAt(L,p),b=virt(t,mixOf(vap(t),p))-virt(e.t,mix(e));if(b>0)cape+=287.05*b*Math.log(q/p);q=p;path.push([p,t])}
- return{pw,zero,inv,wind,path,lcl:base&&{z:base.z-s.z,p:pl,t:dryT(th,pl)},cape}}
+ const en=[];let cape=0,t=dryT(th,pl),q=pl;for(let p=s.p-5;p>pl;p-=5){const e=levelAt(L,p),b=virt(dryT(th,p),w)-virt(e.t,mix(e));en.push(287.05*b*Math.log((p+5)/p))}
+ for(let p=pl-5;p>top;p-=5){t=moistStep(t,q,p);const e=levelAt(L,p),b=virt(t,mixOf(vap(t),p))-virt(e.t,mix(e));const E=287.05*b*Math.log(q/p);en.push(E);if(E>0)cape+=E;q=p;path.push([p,t])}
+ // CIN: praca potrzebna, żeby dojść do najgrubszej warstwy, w której powietrze unosi się samo
+ let run=0,from=0,best=0,at=0;en.forEach((e,i)=>{if(e>0){if(!run)from=i;run+=e;if(run>best){best=run;at=from}}else run=0});const cin=best?-sum(en.slice(0,at).filter(e=>e<0)):null;
+ return{pw,zero,inv,wind,path,lcl:base&&{z:base.z-s.z,p:pl,t:dryT(th,pl)},cape,cin}}
+
+/* ---------- wiatr z wysokością i indeksy burzowe ---------- */
+const uv=(wd,ws)=>{const a=wd*Math.PI/180;return[-ws*Math.sin(a),-ws*Math.cos(a)]}; // składowe: na wschód i na północ
+function windAt(L,z){const W=L.filter(o=>ok(o.ws)&&ok(o.wd));if(W.length<2||z>W[W.length-1].z-L[0].z)return null;z+=L[0].z;if(z<=W[0].z)return uv(W[0].wd,W[0].ws);let i=0;while(W[i+1].z<z)i++;const a=uv(W[i].wd,W[i].ws),b=uv(W[i+1].wd,W[i+1].ws),f=(z-W[i].z)/(W[i+1].z-W[i].z);return[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]}
+function stormStats(L,st){const w=Array.from({length:91},(_,i)=>windAt(L,i*100)),mean=(a,b)=>{const q=w.slice(a,b+1);return q.every(Boolean)?[avg(q.map(x=>x[0])),avg(q.map(x=>x[1]))]:null},shear=z=>w[z]&&Math.hypot(w[z][0]-w[0][0],w[z][1]-w[0][1]);
+ let rm=null;const m=mean(0,60),a=mean(0,5),b=mean(55,60);if(m&&a&&b){const s=[b[0]-a[0],b[1]-a[1]],n=Math.hypot(...s);if(n>.5)rm=[m[0]+7.5*s[1]/n,m[1]-7.5*s[0]/n]} // Bunkers: burza skręcająca w prawo, 7,5 m/s w bok od uskoku
+ const srh=z=>{if(!rm||!w[z])return null;let t=0;for(let i=0;i<z;i++)t+=(w[i+1][0]-rm[0])*(w[i][1]-rm[1])-(w[i][0]-rm[0])*(w[i+1][1]-rm[1]);return t};
+ const A=levelAt(L,850),B=levelAt(L,700),C=levelAt(L,500),wet=o=>o&&ok(o.td),k=wet(A)&&wet(B)&&C?A.t-C.t+A.td-(B.t-B.td):null,tt=wet(A)&&C?A.t+A.td-2*C.t:null;
+ const Q=st.path.find(x=>Math.abs(x[0]-500)<2.5),li=Q&&C?virt(C.t,wet(C)?mixOf(vap(C.td),500):0)-virt(Q[1],mixOf(vap(Q[1]),500)):null;
+ return{w,rm,s1:shear(10),s3:shear(30),s6:shear(60),h1:srh(10),h3:srh(30),k,tt,li}}
+
+/* ---------- przekroje czas–wysokość ---------- */
+const ZKM=[0,1.5,3,5.5,8,11,15],CROWS=64,zAt=u=>{const x=clamp(u,0,1)*(ZKM.length-1),i=Math.min(ZKM.length-2,Math.floor(x));return(ZKM[i]+(ZKM[i+1]-ZKM[i])*(x-i))*1e3},uAt=z=>{const k=clamp(z/1e3,0,15),i=Math.min(ZKM.length-2,ZKM.filter(v=>v<=k).length-1);return(i+(k-ZKM[i])/(ZKM[i+1]-ZKM[i]))/(ZKM.length-1)};
+const rhOf=(t,td)=>ok(td)?clamp(100*Math.exp(17.62*td/(243.12+td)-17.62*t/(243.12+t)),0,100):NaN;
+function atHeight(L,z){if(z<L[0].z||z>L[L.length-1].z)return null;let i=0;while(i<L.length-2&&L[i+1].z<z)i++;const a=L[i],b=L[i+1],f=(z-a.z)/(b.z-a.z),m=(x,y)=>x+(y-x)*f,A=uv(a.wd,a.ws),B=uv(b.wd,b.ws),u=m(A[0],B[0]),v=m(A[1],B[1]);return{z,t:m(a.t,b.t),rh:m(rhOf(a.t,a.td),rhOf(b.t,b.td)),w:Math.hypot(u,v)*3.6,wd:(Math.atan2(-u,-v)*180/Math.PI+360)%360}}
+const crossGrid=d=>Array.from({length:DAYS*24},(_,h)=>{const L=modelSonde(d,h);return L&&Array.from({length:CROWS+1},(_,r)=>atHeight(L,clamp(zAt(r/CROWS),L[0].z,L[L.length-1].z)))});
+
+/* ---------- wiązka: 51 wariantów ECMWF ---------- */
+const ENSD=14,ENSV={t8:"temperature_850hPa",t:"temperature_2m",g:"wind_gusts_10m",p:"precipitation"},quant=(a,q)=>{const s=[...a].sort((x,y)=>x-y),i=q*(s.length-1),j=Math.floor(i);return s[j]+((s[j+1]??s[j])-s[j])*(i-j)},
+ spread=v=>v.length<20?null:{lo:quant(v,.1),q1:quant(v,.25),md:quant(v,.5),q3:quant(v,.75),hi:quant(v,.9),n:v.length};
+function parseEnsemble(d){const H=d?.hourly;if(H?.time?.[0]!==today+"T00:00")throw new Error("wiązka z innego dnia");const r={},n=ENSD*8+1;
+ for(const k in ENSV){const M=Object.keys(H).filter(q=>q===ENSV[k]||q.startsWith(ENSV[k]+"_member")).map(q=>H[q]);r[k]=k==="p"?{M:M.map(m=>Array.from({length:ENSD},(_,d)=>{const v=m.slice(d*24+1,d*24+25);return v.length===24&&v.every(ok)?Math.max(0,sum(v.map(x=>Math.max(0,x)))):null}))}:{M:M.map(m=>Array.from({length:n},(_,i)=>k==="g"?(v=>v.length?Math.max(...v):null)(m.slice(Math.max(0,i*3-2),i*3+1).filter(ok)):m[i*3]??null))};
+  r[k].S=Array.from({length:k==="p"?ENSD:n},(_,i)=>spread(r[k].M.map(m=>m[i]).filter(ok)))} // dane są godzinowe, a na wykres idzie co trzecia godzina; opad z 01:00 to suma od północy
+ r.p.S.forEach((s,i)=>{if(s)s.wet=r.p.M.filter(m=>m[i]>=1).length/s.n});if(!r.t.S[8])throw new Error("wiązka bez danych");
+ const w=i=>r.t8.S[i]&&r.t8.S[i].hi-r.t8.S[i].lo>5;let split=null;for(let i=0;i+3<n;i++)if(w(i)&&w(i+1)&&w(i+2)&&w(i+3)){split=i*3;break}return{...r,split}} // split: odkąd rozrzut przez 12 godzin przekracza 5°
+const loadEnsemble=force=>json("wiazka",ask(CITY,{hourly:Object.values(ENSV)},{start_date:today,end_date:addDays(today,ENSD),models:"ecmwf_ifs025"}),force).then(parseEnsemble);
+
+/* ---------- satelita EUMETSAT ---------- */
+// Termin trzeba podawać zawsze: bez niego serwer skleja kafelki z różnych godzin
+const WMS="https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.3.0&request=GetMap&crs=EPSG:3857",SAT={ir:["mtg_fd/ir105_hrfi",10],fog:["mtg_fd/rgb_fog",10],geo:["mtg_fd/rgb_geocolour",10],air:["msg_fes/rgb_airmass",15]},SATH=3;
+const merc=(lat,lon)=>[lon*111319.4908,6378137*Math.log(Math.tan(Math.PI/4+lat*Math.PI/360))],satSees=p=>Math.cos(p.lat*Math.PI/180)*Math.cos(p.lon*Math.PI/180)>.37; // satelita wisi nad 0°N 0°E
+const satBox=(p=PLACE)=>{const[x,y]=merc(p.lat,p.lon);return[x-16e5,y-1e6,x+16e5,y+1e6].map(Math.round)},satUrl=(layers,t,png,box=satBox())=>`${WMS}&bbox=${box}&width=1200&height=750&styles=&format=image/${png?"png&transparent=true":"jpeg"}&layers=${layers.replaceAll("/",":")}${t?`&time=${new Date(t).toISOString()}`:""}`;
+const parseSatTime=x=>{const t=Date.parse(/<Dimension[^>]*name="time"[^>]*default="([^"]+)"/.exec(x)?.[1]||"");if(!ok(t))throw new Error("satelita bez terminu");return t};
+async function loadSatTimes(k,force){const[l,step]=SAT[k],t=parseSatTime(await(await pull("satelita",l+(PROXY?"":"/ows?service=WMS&version=1.3.0&request=GetCapabilities"),force)).text());return Array.from({length:SATH*60/step+1},(_,i)=>t-(SATH*60/step-i)*step*6e4)}
 
 /* ---------- teraz: stacje, pył, ostrzeżenia, najbliższe godziny ---------- */
 const utc=s=>s?Date.parse(s.replace(" ","T")+"Z"):NaN,fresh=(t,min)=>Date.now()-t<min*6e4,n_=v=>v==null||v===""?null:+v;

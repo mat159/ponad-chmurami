@@ -265,6 +265,24 @@ server {
     proxy_set_header Host $h;
     proxy_pass https://$h/wsgi/sounding?datetime=$1%20$2:00:00&id=12425&src=UNKNOWN&type=TEXT:CSV;
   }
+  # Wiązka 51 wariantów ECMWF: nowa co 6–12 godzin.
+  location = /api/wro/wiazka {
+    include /etc/nginx/wspolne.conf;
+    proxy_cache_valid 200 3h;
+    set $h "${om_pre}ensemble-api.open-meteo.com";
+    proxy_ssl_name $h;
+    proxy_set_header Host $h;
+    proxy_pass https://$h/v1/ensemble?$args$om_key;
+  }
+  # Opis jednej warstwy satelitarnej, czyli termin najnowszego obrazu. Same obrazy przeglądarka bierze wprost z EUMETSAT.
+  location ~ ^/api/wro/satelita/(mtg_fd/ir105_hrfi|mtg_fd/rgb_fog|mtg_fd/rgb_geocolour|msg_fes/rgb_airmass)$ {
+    include /etc/nginx/wspolne.conf;
+    proxy_cache_valid 200 3m;
+    set $h view.eumetsat.int;
+    proxy_ssl_name $h;
+    proxy_set_header Host $h;
+    proxy_pass https://$h/geoserver/$1/ows?service=WMS&version=1.3.0&request=GetCapabilities;
+  }
   location = /api/wro/radar {
     include /etc/nginx/wspolne.conf;
     proxy_cache_valid 200 2m;
