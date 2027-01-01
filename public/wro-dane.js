@@ -101,6 +101,17 @@ function daily(F,S,X,d,from=0){ // from: pierwsza godzina doby, którą bierzemy
  return{d,models:full.length,max:mx.t,min:mn.t,maxAt:mx.h%24,tlo:top.length?Math.min(...top,mx.t):mx.tlo,thi:top.length?Math.max(...top,mx.t):mx.thi,feel:Math.min(...x.map(o=>o.a)),feelHi:Math.max(...x.map(o=>o.a)),rain:rain.length?avg(rain):sum(x.map(o=>o.p||0)),rlo:rain.length?Math.min(...rain):null,rhi:rain.length?Math.max(...rain):null,rainy:rain.filter(v=>v>=.5).length,rn:rain.length,
   snow:sum(x.map(o=>o.sn||0)),c:m("c",light.length?light:x),hum:m("hum"),sun:sum(x.map(o=>o.sun||0))/60,g:peak("g"),ghi:peak("ghi"),uv:peak("uv"),vis:x.map(o=>o.vis).filter(ok).sort((a,b)=>a-b)[0]??null,pr:m("pr"),storm:Math.max(...x.map(o=>o.storm)),fog:x.filter(o=>o.fog>=2).length,rise,set,light:light.length,norm:NORMAL?NORMY.max[doy(d)]:null,normMin:NORMAL?NORMY.min[doy(d)]:null,hours:x}}
 
+/* ---------- tendencja i zakres wykresów ---------- */
+// Próg, poniżej którego zmiana to „bez zmian”, liczba miejsc po przecinku i jednostka. IMGW podaje tylko bieżący pomiar, więc tendencja pochodzi z prognozy.
+const TREND={t:[.5,1,"°"],hum:[5,0," pkt"],w:[3,0," km/h"],p:[.1,1," mm/h"],c:[10,0," pkt"],pr:[1,0," hPa"],pm:[3,0," µg/m³"]},TRENDH=3;
+const trendOf=(k,a,b)=>{if(!ok(a)||!ok(b))return null;const d=b-a;return{dir:Math.abs(d)<TREND[k][0]-1e-9?0:Math.sign(d),by:Math.abs(d)}};
+const MINR=6,fitRange=(a,b,max=DAYS*24)=>{const n=clamp(Math.round(b-a),MINR,max),f=clamp(Math.round(a),0,max-n);return[f,f+n]};
+const hourStep=px=>[3,6,12].find(s=>s*px>=40)||24; // odstęp podpisów godzin, żeby się nie stykały
+const ticks=(lo,hi,q)=>Array.from({length:Math.floor(hi/q+1e-9)-Math.ceil(lo/q-1e-9)+1},(_,i)=>(Math.ceil(lo/q-1e-9)+i)*q);
+function tempScale(lo,hi,low){ // zero jest na osi, chyba że najniższa temperatura przekracza 10°: wtedy tylko spłaszczałoby krzywą
+ const zero=low<=10||lo<0;if(zero){lo=Math.min(lo,0);hi=Math.max(hi,0)}const p=Math.max(.5,(hi-lo)*.05);lo-=p;hi+=p;if(zero){lo=Math.min(lo,-1);hi=Math.max(hi,1)}
+ return{lo,hi,zero,step:hi-lo<=15?1:hi-lo<=30?2:5}}
+
 /* ---------- zdanie na górze ---------- */
 const spans=(l,f)=>{const r=[];for(const o of l){if(!f(o))continue;const z=r[r.length-1];z&&z[1]===o.h?z[1]=o.h+1:r.push([o.h,o.h+1])}return r}; // ciągi godzin [od, do)
 function verdict(D){ // dwie najważniejsze rzeczy: niebo albo zagrożenie i opady
