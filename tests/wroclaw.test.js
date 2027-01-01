@@ -6,7 +6,7 @@ const root=f=>fs.readFileSync(path.join(__dirname,"..",f),"utf8"),plain=x=>JSON.
 function load(now,respond=()=>({}),hash=""){const T=Date.parse(now),urls=[];class FakeDate extends Date{constructor(...a){a.length?super(...a):super(T)}static now(){return T}}
  const ctx={console,Intl,setTimeout,clearTimeout,Date:FakeDate,location:{protocol:"http:",hash},URLSearchParams,Response,Blob,DecompressionStream,TextDecoder,Uint8Array,fetch:async u=>{urls.push(u);const a=respond(u);return a instanceof Response?a:new Response(JSON.stringify(a))}};
  vm.createContext(ctx);vm.runInContext([root("public/sky.js"),root("public/wro-normy.js"),root("public/wro-dane.js"),
-  "globalThis.X={SRC,PLACE,HOME,isHome,NORMAL,TZ,readPlace,placeHash,km,pickSpots,nearStations,nearPressure,archiveStation,findPlaces,describePoint,loadDust,CITY,MK,MODELS,VARS,NORMY,SPOTS:HOMESPOTS,CLOUD,ACT0,COMMON0,today,off,doy,pull,parseForecast,parseHistory,learn,score,loadScore,blend,hourly,daily,verdict,rate,bestTime,sunChance,parseStation,mergeStations,parseSynop,parseWarnings,parseDust,parseNowcast,loadNow,pmClass,dewPoint}"].join("\n"),ctx);return{...ctx.X,urls}}
+  "globalThis.X={trendOf,TREND,fitRange,hourStep,ticks,tempScale,SRC,PLACE,HOME,isHome,NORMAL,TZ,readPlace,placeHash,km,pickSpots,nearStations,nearPressure,archiveStation,findPlaces,describePoint,loadDust,CITY,MK,MODELS,VARS,NORMY,SPOTS:HOMESPOTS,CLOUD,ACT0,COMMON0,today,off,doy,pull,parseForecast,parseHistory,learn,score,loadScore,blend,hourly,daily,verdict,rate,bestTime,sunChance,parseStation,mergeStations,parseSynop,parseWarnings,parseDust,parseNowcast,loadNow,pmClass,dewPoint}"].join("\n"),ctx);return{...ctx.X,urls}}
 const NOW="2027-01-01T19:00:00Z",x=load(NOW);
 const times=(a,n)=>Array.from({length:n},(_,i)=>new Date(Date.parse(a+"T00:00Z")+i*36e5).toISOString().slice(0,16));
 const model=(f={},n=192)=>Object.fromEntries(Object.keys(x.VARS).map(k=>[k,Array.from({length:n},(_,h)=>typeof f[k]==="function"?f[k](h):f[k]??0)]));
@@ -58,6 +58,17 @@ test("trafność na przełomie roku czyta dwa pliki i znosi brak jednego",async(
  const a=load("2027-01-10T12:00:00Z",u=>/stacje/.test(u)?LIST:/synop/.test(u)?SYN:/historia\/2026/.test(u)?new Response(zlib.gzipSync("h\n2026,12,20,0,1,metar,,,,,,,,,,")):/historia/.test(u)?new Response("",{status:404}):{hourly:{time:times("2026-12-11",720)}}),S=await a.loadScore();
  assert.deepEqual(a.urls.filter(u=>/historia/.test(u)),["api/wro/historia/2026/12424","api/wro/historia/2027/12424"]);assert.match(a.urls.find(u=>/przeszle/.test(u)),/latitude=51.103&longitude=16.9&.*start_date=2026-12-11&end_date=2027-01-09/);assert.equal(S.t,null);assert.equal(S.station.name,"Wrocław-Strachowice")});
 
+/* ---------- tendencja i zakres wykresów ---------- */
+test("tendencja: kierunek i wielkość, a drobna zmiana to „bez zmian”",()=>{
+ assert.deepEqual(plain(x.trendOf("t",3,1)),{dir:-1,by:2});assert.equal(x.trendOf("t",3,3.4).dir,0);assert.equal(x.trendOf("t",3,3.5).dir,1);assert.equal(x.trendOf("p",.2,.3).dir,1);assert.equal(x.trendOf("pr",1000,999.1).dir,0);
+ assert.equal(x.trendOf("pm",null,5),null);assert.equal(x.trendOf("pm",5,undefined),null)});
+test("zakres wykresów mieści się w tygodniu i ma co najmniej 6 godzin",()=>{const f=(...a)=>plain(x.fitRange(...a));
+ assert.deepEqual(f(20,44),[20,44]);assert.deepEqual(f(-5,19),[0,24]);assert.deepEqual(f(160,184),[144,168]);assert.deepEqual(f(10.4,12),[10,16]);assert.deepEqual(f(-50,400),[0,168]);assert.deepEqual(f(166,167),[162,168])});
+test("zero jest na osi temperatury, chyba że jest wyraźnie ciepło",()=>{
+ let s=x.tempScale(2,7,2);assert.ok(s.zero&&s.lo<=-1&&s.hi>7);s=x.tempScale(-12,-4,-12);assert.ok(s.zero&&s.hi>=1&&s.lo<-12);s=x.tempScale(12,27,14);assert.ok(!s.zero&&s.lo>10);assert.ok(x.tempScale(-2,27,14).zero);
+ assert.equal(x.tempScale(0,5,0).step,1);assert.equal(x.tempScale(-5,15,-5).step,2);for(const[a,b]of[[2,7],[-20,15],[-3,24]]){const q=x.tempScale(a,b,a),t=plain(x.ticks(q.lo,q.hi,q.step));assert.ok(t.includes(0));assert.ok(t.length>=5&&t.length<=20,String(t.length))}});
+test("podpisy godzin rzedną, gdy zakres jest długi",()=>{assert.deepEqual([50,13.7,7,4,2].map(p=>x.hourStep(p)),[3,3,6,12,24])});
+
 /* ---------- miejsce wybrane doraźnie ---------- */
 test("miejsce wraca z adresu, a zły adres otwiera Wrocław",()=>{
  const p={name:"Łódź & <b>okolice</b> #1",lat:51.77058,lon:19.47395,ele:213.4,tz:"Europe/Warsaw"};assert.deepEqual(plain(x.readPlace(x.placeHash(p))),{...p,lat:51.771,lon:19.474,ele:213});
@@ -100,3 +111,5 @@ test("szansa na słońce poza miastem jest taka sama jak na mapie gór",()=>{
 test("każde źródło ma swój adres w nginx",()=>{
  const c=root("docker/default.conf.template"),L=[...c.matchAll(/location (=|~) "?(\S+?)"? \{/g)].map(m=>m[1]==="="?u=>u===m[2]:u=>new RegExp(m[2]).test(u)),has=u=>L.some(f=>f("/"+u));
  const tail={historia:["2027/12566"],stanowiska:["400"],pyl:["744"]};for(const k in x.SRC)for(const t of tail[k]||[""]){const u=x.SRC[k][0].split("?")[0]+t;assert.ok(has(u),u)}assert.ok(!has("api/wro/pyl/1/2"));assert.ok(!has("api/wro/historia/2027/99999"))});
+test("każdy element używany przez skrypt istnieje na stronie",()=>{
+ const html=root("public/wroclaw.html"),ids=new Set([...html.matchAll(/ id="([^"]+)"/g)].map(m=>m[1])),used=[...root("public/wroclaw.js").matchAll(/\$\("([^"]+)"\)/g)].map(m=>m[1]);assert.ok(used.length>40);assert.deepEqual(used.filter(i=>!ids.has(i)),[]);assert.equal(ids.size,[...html.matchAll(/ id="/g)].length)});

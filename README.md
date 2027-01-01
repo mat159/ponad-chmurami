@@ -77,9 +77,9 @@ Ocena nie obejmuje burz, porywów, lawin ani stanu szlaków. Komunikaty lawinowe
 
 Zakładka `wroclaw.html` korzysta z siedmiu modeli (ICON-D2, ICON-EU, UKMO, ARPEGE, GFS, GEM, ECMWF) i sięga 7 dni.
 
-- **Teraz:** pomiary IMGW z Wrocławia i pył z dwóch stacji GIOŚ. Gdy pomiaru brakuje albo jest stary, widać wartość z prognozy i podpis „z prognozy”. Zachmurzenie zawsze pochodzi z prognozy.
+- **Teraz:** pomiary IMGW z Wrocławia i pył z dwóch stacji GIOŚ. Gdy pomiaru brakuje albo jest stary, widać wartość z prognozy i podpis „z prognozy”. Zachmurzenie zawsze pochodzi z prognozy. Strzałka pokazuje, co się zmieni w ciągu najbliższych 3 godzin. Tendencja pochodzi z prognozy, bo IMGW podaje tylko bieżący pomiar.
 - **Kiedy wyjść:** rower, bieganie i spacer według limitów porywów, odczuwalnej, opadów i pyłu. Limity zmienia się w **Ustawieniach**.
-- **Godzina po godzinie:** temperatura, odczuwalna, punkt rosy, wilgotność, opady, szansa opadów, zachmurzenie na trzech piętrach, słońce, wiatr, porywy, ciśnienie, widzialność i UV. Pod wykresami jest tabela z kompletem liczb. Widzialność podają tylko UKMO i GFS, a UV tylko GFS.
+- **Godzina po godzinie:** temperatura, odczuwalna, punkt rosy, wilgotność, opady, szansa opadów, zachmurzenie na trzech piętrach, słońce, wiatr, porywy, ciśnienie, widzialność i UV. Zakres wybiera się niezależnie od kafelków dni: przyciskami (24 h, 2, 3 lub 7 dni od teraz), przeciągnięciem pola na pasku tygodnia albo kliknięciem nazwy dnia. Temperatura poniżej zera ma niebieskie tło, a zero znika z osi dopiero wtedy, gdy cały zakres jest cieplejszy niż 10°. Pod wykresami jest tabela z kompletem liczb z tego samego zakresu. Widzialność podają tylko UKMO i GFS, a UV tylko GFS.
 - **Gdzie bliżej słońca:** szansa na słońce we Wrocławiu, na Ślęży, Wielkiej Sowie i Śnieżce, liczona jak na mapie gór. Strona pyta o dokładne miejsce, a mapa uśrednia cztery punkty siatki, więc wyniki mogą się trochę różnić.
 - **Powietrze, pyłki i radar:** prognoza CAMS na 4 dni i radar z ostatnich 2 godzin.
 - **Trafność modeli:** porównanie prognoz sprzed doby z pomiarami z ostatnich 30 dni.

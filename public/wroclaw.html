@@ -27,25 +27,28 @@
   <p id="wgap" class="gap" role="status" hidden></p>
   <div id="wwarn"></div>
  </section>
- <section aria-labelledby="wnowh"><h2 id="wnowh">Teraz</h2><dl id="wnow" class="tiles"></dl><p id="wnext"></p><p id="wsrc" hidden></p></section>
- <div id="wdays" role="group" aria-label="Dzień"></div>
- <div class="wcols">
-  <div>
-   <section aria-labelledby="wouth"><h2 id="wouth">Kiedy wyjść</h2><div id="wout"></div></section>
-   <section aria-labelledby="whoursh"><h2 id="whoursh">Godzina po godzinie</h2>
-    <label class="whour"><span id="whlab"></span><input type="range" id="whour" min="0" max="23" step="1"></label>
-    <div id="wcharts"></div>
-    <details id="wtab"><summary>Wszystkie liczby w tabeli</summary><div class="wscroll"><table id="wtable"></table></div></details>
-   </section>
-  </div>
-  <div>
-   <section aria-labelledby="wsumh"><h2 id="wsumh">Doba w liczbach</h2><dl id="wsum" class="rows"></dl></section>
-   <section id="wspots" aria-labelledby="wspoth"><h2 id="wspoth">Gdzie bliżej słońca</h2><p id="wspott"></p><div id="wspot"></div></section>
-   <section aria-labelledby="wairh"><h2 id="wairh">Powietrze i pyłki</h2><div id="wair"></div></section>
-   <section aria-labelledby="wradh"><h2 id="wradh">Radar opadów</h2><div id="wmap"></div>
-    <div class="wplay"><button class="btn" id="wplay" aria-label="Odtwórz radar"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4l10 6-10 6z"/></svg></button><input type="range" id="wframe" min="0" max="0" aria-label="Czas obrazu radarowego"><output id="wtime"></output></div><p id="wradt"></p></section>
+ <section aria-labelledby="wnowh"><h2 id="wnowh">Teraz</h2><dl id="wnow" class="tiles"></dl><p id="wtrn" hidden>Strzałki: zmiana w ciągu najbliższych 3 godzin według prognozy.</p><p id="wnext"></p><p id="wsrc" hidden></p></section>
+ <div class="wday">
+  <div id="wdays" role="group" aria-label="Dzień"></div>
+  <div class="wcols">
+   <div>
+    <section class="o0" aria-labelledby="wouth"><h2 id="wouth">Kiedy wyjść</h2><div id="wout"></div></section>
+    <section id="wspots" aria-labelledby="wspoth"><h2 id="wspoth">Gdzie bliżej słońca</h2><p id="wspott"></p><div id="wspot"></div></section>
+    <section aria-labelledby="wairh"><h2 id="wairh">Powietrze i pyłki</h2><div id="wair"></div></section>
+   </div>
+   <div><section class="o1" aria-labelledby="wsumh"><h2 id="wsumh">Doba w liczbach</h2><dl id="wsum" class="rows"></dl></section></div>
   </div>
  </div>
+ <section class="whours" aria-labelledby="whoursh"><h2 id="whoursh">Godzina po godzinie</h2>
+  <div id="wctl" role="group" aria-label="Zakres wykresów"><button class="btn" data-n="24">24 h</button><button class="btn" data-n="48">2 dni</button><button class="btn" data-n="72">3 dni</button><button class="btn" data-n="168">7 dni</button><button class="btn" id="wprev" aria-label="Wcześniej"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.500 4.500 7 10l5.500 5.500"/></svg></button><button class="btn" id="wnxt" aria-label="Później"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.500 4.500 13 10l-5.500 5.500"/></svg></button><b id="wrange"></b></div>
+  <div><svg id="wover" height="62" role="group" aria-label="Zakres na tle całego tygodnia"></svg></div>
+  <p>Przeciągnij niebieskie pole albo jego brzegi. Kliknięcie nazwy dnia pokazuje cały ten dzień.</p>
+  <div class="wread"><b id="whlab" tabindex="0" role="slider" aria-label="Godzina na wykresach"></b><span>Wskaż inną godzinę na wykresie.</span></div>
+  <div id="wcharts"></div>
+  <details id="wtab"><summary>Wszystkie liczby w tabeli</summary><div class="wscroll"><table id="wtable"></table></div></details>
+ </section>
+ <section aria-labelledby="wradh"><h2 id="wradh">Radar opadów</h2><div id="wmap"></div>
+  <div class="wplay"><button class="btn" id="wplay" aria-label="Odtwórz radar"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4l10 6-10 6z"/></svg></button><input type="range" id="wframe" min="0" max="0" aria-label="Czas obrazu radarowego"><output id="wtime"></output></div><p id="wradt"></p></section>
  <section aria-labelledby="wscoreh"><h2 id="wscoreh">Który model tu trafia</h2><p id="wscoret"></p><div id="wscore"></div></section>
  <footer>Prognoza i jakość powietrza: <a href="https://open-meteo.com/">Open-Meteo</a> (DWD, Met Office, Météo-France, NOAA, Environment Canada, ECMWF, CAMS). Źródłem pochodzenia danych pomiarowych i ostrzeżeń jest Instytut Meteorologii i Gospodarki Wodnej – Państwowy Instytut Badawczy; dane zostały przetworzone. Pył: GIOŚ. Pomiary z przeszłości: <a href="https://meteostat.net/">Meteostat</a>. Radar: <a href="https://www.rainviewer.com/">RainViewer</a>. Nazwy miejsc: GeoNames i <a href="https://www.openstreetmap.org/copyright">© autorzy OpenStreetMap</a>. Granice powiatów: GUGiK.</footer>
 </main>
