@@ -9,6 +9,7 @@ RUN install -d -o 101 -g 101 /var/cache/ponad-chmurami
 USER 101
 
 COPY docker/default.conf.template /etc/nginx/templates/default.conf.template
+COPY docker/wspolne.conf /etc/nginx/wspolne.conf
 COPY public/ /usr/share/nginx/html/
 
 EXPOSE 8080

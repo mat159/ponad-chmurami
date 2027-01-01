@@ -1,0 +1,102 @@
+"use strict";
+// Uruchomienie: node --test
+// Obliczenia zakładki Wrocław działają tu w osobnym kontekście, z ustalonym zegarem i podstawionym fetch.
+const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),vm=require("node:vm"),zlib=require("node:zlib");
+const root=f=>fs.readFileSync(path.join(__dirname,"..",f),"utf8"),plain=x=>JSON.parse(JSON.stringify(x)),near=(a,b,e=1e-6)=>assert.ok(Math.abs(a-b)<e,`${a} zamiast ${b}`);
+function load(now,respond=()=>({}),hash=""){const T=Date.parse(now),urls=[];class FakeDate extends Date{constructor(...a){a.length?super(...a):super(T)}static now(){return T}}
+ const ctx={console,Intl,setTimeout,clearTimeout,Date:FakeDate,location:{protocol:"http:",hash},URLSearchParams,Response,Blob,DecompressionStream,TextDecoder,Uint8Array,fetch:async u=>{urls.push(u);const a=respond(u);return a instanceof Response?a:new Response(JSON.stringify(a))}};
+ vm.createContext(ctx);vm.runInContext([root("public/sky.js"),root("public/wro-normy.js"),root("public/wro-dane.js"),
+  "globalThis.X={SRC,PLACE,HOME,isHome,NORMAL,TZ,readPlace,placeHash,km,pickSpots,nearStations,nearPressure,archiveStation,findPlaces,describePoint,loadDust,CITY,MK,MODELS,VARS,NORMY,SPOTS:HOMESPOTS,CLOUD,ACT0,COMMON0,today,off,doy,pull,parseForecast,parseHistory,learn,score,loadScore,blend,hourly,daily,verdict,rate,bestTime,sunChance,parseStation,mergeStations,parseSynop,parseWarnings,parseDust,parseNowcast,loadNow,pmClass,dewPoint}"].join("\n"),ctx);return{...ctx.X,urls}}
+const NOW="2027-01-01T19:00:00Z",x=load(NOW);
+const times=(a,n)=>Array.from({length:n},(_,i)=>new Date(Date.parse(a+"T00:00Z")+i*36e5).toISOString().slice(0,16));
+const model=(f={},n=192)=>Object.fromEntries(Object.keys(x.VARS).map(k=>[k,Array.from({length:n},(_,h)=>typeof f[k]==="function"?f[k](h):f[k]??0)]));
+
+test("prognoza z innego dnia jest odrzucana, a model bez danych pominięty",()=>{
+ const H={time:times("2027-01-01",3),temperature_2m_icon_d2:[1,2,3],temperature_2m_icon_eu:[null,null,null]};assert.deepEqual(Object.keys(x.parseForecast({hourly:H})),["d2"]);
+ assert.throws(()=>x.parseForecast({hourly:{...H,time:times("2026-12-31",3)}}),/innego dnia/)});
+test("pomiary: wartości z prognozy MOSMIX nie udają pomiarów",()=>{
+ const o=x.parseHistory("nagłówek\n2026,12,5,7,1.5,metar,80,ghcnh,0,dwd_mosmix,,,260,metar,10.8,dwd_mosmix\n2026,12,5,8,2.5,dwd_mosmix,,,0,x,,,1,x,5,metar");
+ assert.deepEqual(plain(o),{t:{"2026-12-05T07:00":1.5},h:{"2026-12-05T07:00":80},w:{"2026-12-05T08:00":5}})});
+test("stały błąd modelu jest odejmowany, a dokładniejszy model waży więcej",()=>{
+ const time=times("2026-12-02",720),obs={t:{},h:{},w:{}},H={time};time.forEach((t,i)=>obs.t[t]=Math.sin(i/9)*5);const noise=i=>Math.sin(i*12.9898)*43758.5453%1;
+ for(const m of x.MK)H[`temperature_2m_previous_day1_${x.MODELS[m].id}`]=time.map((t,i)=>obs.t[t]+(m==="arp"?-2+noise(i)*.2:noise(i+m.length*997)*2));
+ const S=x.score({hourly:H},obs);near(S.t.m.arp.mean,-2,.05);assert.ok(S.t.m.arp.w>S.t.m.gfs.w*5);assert.ok(S.t.fixed<S.t.raw);assert.equal(S.h,null);
+ const F={arp:model({t:0})};near(x.blend(F,S,"t",30).v,2,.1)});
+test("poprawka trafia w swoją porę doby mimo zapisu pomiarów w UTC",()=>{
+ const E=Array.from({length:720},(_,i)=>i%24>=12&&i%24<15?3:0),L=x.learn(E),S={t:{m:{icon:L}}},F={icon:model({t:10})};assert.equal(x.off,1);
+ assert.ok(x.blend(F,S,"t",13).v<8.1);assert.ok(x.blend(F,S,"t",15).v<8.1);assert.ok(x.blend(F,S,"t",12).v>9.5);assert.ok(x.blend(F,S,"t",16).v>9.5)});
+test("opad z godziny 14:00–15:00 to wartość podpisana 15:00",()=>{
+ const F={icon:model({p:h=>h===15?2:0}),gfs:model({p:h=>h===15?1:0})},X=x.hourly(F,null);near(X[14].p,1.5);assert.equal(X[14].phi,2);assert.equal(X[14].wet,2);assert.equal(X[15].p,0);
+ const D=x.daily(F,null,X,0);near(D.rain,1.5);assert.equal(D.rlo,1);assert.equal(D.rhi,2)});
+test("opad z ostatniej godziny doby wlicza się do tej doby",()=>{const F={icon:model({p:h=>h===24?3:0})},X=x.hourly(F,null);near(x.daily(F,null,X,0).rain,3);near(x.daily(F,null,X,1).rain,0)});
+test("model, który nie sięga do końca doby, nie zaniża jej sumy",()=>{const F={d2:model({t:h=>h<60?5:null,p:h=>h<60?0:null}),icon:model({t:5,p:1})},X=x.hourly(F,null),D=x.daily(F,null,X,2);assert.equal(D.models,1);near(D.rain,24)});
+test("punkt rosy, norma i klasy pyłu",()=>{near(x.dewPoint(20,100),20,1e-9);near(x.dewPoint(20,50),9.3,.1);assert.equal(x.doy(0),0);assert.equal(x.NORMY.max.length,366);assert.equal(x.pmClass("pm25",13),0);assert.equal(x.pmClass("pm25",36),2);assert.equal(x.pmClass("pm10",500),5)});
+
+const hour=o=>({h:12,g:10,a:10,p:0,wet:0,n:7,storm:0,...o}),R=o=>x.rate(hour(o),x.ACT0.rower,x.COMMON0,o.pm);
+test("ocena wyjścia podaje najpoważniejszy powód",()=>{assert.equal(R({}).k,0);assert.deepEqual(plain(R({g:60,a:-3})),{k:2,why:["porywy","zimno"]});assert.equal(R({g:40}).k,1);assert.equal(R({wet:4}).k,1);assert.equal(R({storm:2}).k,2);assert.deepEqual(plain(R({pm:60})),{k:2,why:["smog"]})});
+test("najlepsza pora to najdłuższy dobry ciąg między 6:00 a 22:00",()=>{
+ const l=f=>Array.from({length:24},(_,h)=>({h:h+24,k:f(h)}));assert.deepEqual(plain(x.bestTime(l(h=>h<5||h>=17?0:2))),{k:0,from:41,to:46,all:false});assert.equal(x.bestTime(l(()=>0)).all,true);assert.equal(x.bestTime(l(()=>2)).k,2);assert.equal(x.bestTime(l(h=>h===9?0:1)).k,1);assert.equal(x.bestTime([]).k,null)});
+test("zdanie na górze łączy niebo z opadami",()=>{const D=o=>({g:{g:20},rain:0,rhi:0,rainy:0,rn:7,snow:0,max:5,c:90,light:8,fog:0,storm:0,...o}),s=o=>{const v=x.verdict(D(o));return v.A+v.join+v.B};
+ assert.equal(s({g:{g:57},rain:.4}),"wietrznie, ale prawie bez opadów");assert.equal(s({c:10}),"słonecznie i sucho");assert.equal(s({rain:7,rainy:7}),"pochmurno i deszczowo");assert.equal(s({rain:2,rainy:5,snow:2,max:1,c:50}),"słońce i chmury, ale śnieg");assert.equal(s({c:50}),"słońce i chmury, sucho")});
+
+test("ostrzeżenia: miasto osobno, region osobno, wygasłe pominięte",()=>{
+ const w=(teryt,to="2027-01-02 09:00:00")=>({nazwa_zdarzenia:"Silny wiatr",stopien:"2",obowiazuje_od:"2027-01-01 20:00:00",obowiazuje_do:to,tresc:"",prawdopodobienstwo:"80",teryt});
+ const r=x.parseWarnings([w(["0264","0223"]),w(["0206","1801"]),w(["1801"]),w(["0264"],"2027-01-01 19:30:00")]);assert.equal(r.city.length,1);assert.equal(r.region.length,1);assert.equal(r.region[0].n,1);assert.equal(r.city[0].to,Date.parse("2027-01-02T08:00Z"))});
+test("awaria źródła ostrzeżeń nie udaje braku ostrzeżeń",async()=>{
+ assert.deepEqual(plain(x.parseWarnings({message:"Brak danych"})),{city:[],region:[]});assert.throws(()=>x.parseWarnings({error:"x"}));
+ const a=load(NOW,u=>/ostrzezenia/.test(u)?new Response("<html>",{status:502}):{}),n=await a.loadNow();assert.equal(n.warn,null)});
+test("stacja: czas w UTC, stare wartości odpadają, braki uzupełnia druga stacja",()=>{
+ const s=(t,v)=>[{temperatura_powietrza:v,temperatura_powietrza_data:t,wilgotnosc_wzgledna:null,wilgotnosc_wzgledna_data:null}];
+ assert.equal(x.parseStation(s("2027-01-01 18:20:00","3.1")).t.v,3.1);assert.equal(x.parseStation(s("2027-01-01 12:00:00","3.1")).t,null);
+ assert.equal(x.mergeStations([x.parseStation(s("2027-01-01 12:00:00","1")),x.parseStation(s("2027-01-01 18:50:00","2"))]).t.v,2);assert.equal(x.parseDust({"Lista danych pomiarowych":[{Data:"2027-01-01 19:00:00","Wartość":8.3}]}).at,Date.parse("2027-01-01T18:00Z"))});
+test("najbliższe godziny: początek i koniec deszczu",()=>{
+ const time=["2027-01-01T20:00","2027-01-01T20:15","2027-01-01T20:30","2027-01-01T20:45","2027-01-01T21:00"],f=p=>x.parseNowcast({minutely_15:{time,precipitation:p},hourly:{time:["2027-01-01T20:00"],cloud_cover:[80]}}),t=s=>Date.parse(`2027-01-01T${s}:00Z`);
+ assert.equal(f([null,null,null,null,null]),null);const r=f([0,0,.2,.1,0]);assert.equal(r.start,t("19:15"));assert.equal(r.stop,t("19:45"));assert.equal(r.c,80);assert.equal(f([0,.3,0,0,0]).start,0);assert.equal(f([0,0,0,0,0]).start,null)});
+const stn=(kod,nazwa,lat,lon,ele,t="3")=>({kod_stacji:kod,nazwa_stacji:nazwa,lat:String(lat),lon:String(lon),wysokosc_npm:String(ele),temperatura_powietrza:t,temperatura_powietrza_data:t==null?null:"2027-01-01 18:50:00"}),syn=(id,p="1001.5")=>({id_stacji:id,stacja:"x",data_pomiaru:"2027-01-01",godzina_pomiaru:"18",cisnienie:p});
+const LIST=[stn("351160424","WROCŁAW-STRACHOWICE",51.103,16.9,120),stn("350190566","KRAKÓW-BALICE",50.08,19.8,237),stn("250190390","KRAKÓW-OBSERWATORIUM",50.06,19.96,206,null),stn("349190625","ZAKOPANE",49.29,19.96,855),stn("349190650","KASPROWY WIERCH",49.23,19.98,1991)],SYN=["12424","12566","12625","12650"].map(i=>syn(i));
+test("trafność na przełomie roku czyta dwa pliki i znosi brak jednego",async()=>{
+ const a=load("2027-01-10T12:00:00Z",u=>/stacje/.test(u)?LIST:/synop/.test(u)?SYN:/historia\/2026/.test(u)?new Response(zlib.gzipSync("h\n2026,12,20,0,1,metar,,,,,,,,,,")):/historia/.test(u)?new Response("",{status:404}):{hourly:{time:times("2026-12-11",720)}}),S=await a.loadScore();
+ assert.deepEqual(a.urls.filter(u=>/historia/.test(u)),["api/wro/historia/2026/12424","api/wro/historia/2027/12424"]);assert.match(a.urls.find(u=>/przeszle/.test(u)),/latitude=51.103&longitude=16.9&.*start_date=2026-12-11&end_date=2027-01-09/);assert.equal(S.t,null);assert.equal(S.station.name,"Wrocław-Strachowice")});
+
+/* ---------- miejsce wybrane doraźnie ---------- */
+test("miejsce wraca z adresu, a zły adres otwiera Wrocław",()=>{
+ const p={name:"Łódź & <b>okolice</b> #1",lat:51.77058,lon:19.47395,ele:213.4,tz:"Europe/Warsaw"};assert.deepEqual(plain(x.readPlace(x.placeHash(p))),{...p,lat:51.771,lon:19.474,ele:213});
+ for(const h of["","#","#lat=abc&lon=1","#lat=95&lon=1","#lat=&lon=","#lon=5"])assert.equal(x.readPlace(h),x.HOME);assert.equal(x.readPlace("#lat=1&lon=2&tz=Mars/Baza").tz,"Europe/Warsaw");assert.equal(x.readPlace("#lat=1&lon=2").name,"1, 2")});
+test("inna strefa: doba liczy się według czasu na miejscu, a IMGW według polskiego",()=>{
+ const a=load("2027-01-01T04:30:00Z",undefined,"#lat=40.71&lon=-74&h=10&tz=America/New_York&n=Nowy+Jork");assert.equal(a.today,"2026-12-31");assert.equal(a.off,-5);assert.equal(a.isHome,false);assert.equal(a.NORMAL,false);assert.equal(load(NOW,undefined,"#lat=27.7&lon=85.3&tz=Asia/Kathmandu").off,5.75);
+ assert.equal(load(NOW,undefined,"#lat=54.1&lon=22.9&tz=Europe/Vilnius").parseDust({"Lista danych pomiarowych":[{Data:"2027-01-01 19:00:00","Wartość":1}]}).at,Date.parse("2027-01-01T18:00Z"))});
+test("norma temperatury dotyczy tylko okolic Wrocławia",()=>{const f={icon:model({t:5})},n=h=>{const a=load(NOW,undefined,h);return a.daily(f,null,a.hourly(f,null),0).norm};assert.ok(n("")>0);assert.ok(n("#lat=51.05&lon=17.1&h=125")>0);assert.equal(n("#lat=50.06&lon=19.94&h=219"),null)});
+test("pomiary bierze najbliższa stacja na podobnej wysokości, która ma świeże dane",()=>{
+ const k={lat:50.061,lon:19.937,ele:219},r=x.nearStations(LIST,k);assert.deepEqual(plain(r.map(s=>s.name)),["Kraków-Balice"]);near(r[0].km,10,1);
+ assert.deepEqual(plain(x.nearStations(LIST,{lat:49.232,lon:19.982,ele:1987}).map(s=>s.name)),["Kasprowy Wierch"]);assert.equal(x.nearStations(LIST,{lat:54,lon:18,ele:10}).length,0)});
+test("archiwum i ciśnienie: numer WMO z kodu stacji, ciśnienie nie ze szczytów",()=>{
+ assert.equal(x.archiveStation(LIST,SYN,{lat:50.061,lon:19.937,ele:219}).wmo,"12566");assert.equal(x.archiveStation(LIST,SYN,{lat:49.232,lon:19.982,ele:1987}).wmo,"12650");assert.equal(x.archiveStation(LIST,SYN,{lat:49.25,lon:20,ele:1400}),null);
+ assert.equal(x.nearPressure(LIST,SYN,{lat:49.232,lon:19.982,ele:1987}),null);assert.equal(x.nearPressure(LIST,SYN,{lat:50.061,lon:19.937,ele:219}).pr,1001.5)});
+test("ostrzeżenia dotyczą powiatu wybranego miejsca",async()=>{
+ const w=t=>({nazwa_zdarzenia:"Silny wiatr",stopien:"1",obowiazuje_od:"2027-01-01 20:00:00",obowiazuje_do:"2027-01-02 09:00:00",tresc:"",teryt:t}),go=r=>load(NOW,u=>/powiat/.test(u)?new Response(r):/ostrzezenia/.test(u)?[w(["1261"]),w(["1218"]),w(["0264"])]:{},"#lat=50.06&lon=19.94").loadNow().then(n=>n.warn);
+ const a=await go("0\n1261|powiat Kraków|małopolskie\n");assert.equal(a.city.length,1);assert.equal(a.region.length,1);assert.equal(a.woj,"małopolskie");assert.equal((await go("-1 brak wyników")).abroad,true);assert.equal(await go("<html>awaria"),null);
+ const far=load(NOW,()=>({}),"#lat=40.7&lon=-74");assert.equal((await far.loadNow()).warn.abroad,true);assert.ok(!far.urls.some(u=>/powiat/.test(u)))});
+test("pył: omija stanowiska ręczne i stacje bez pomiaru pyłu",async()=>{
+ const g=(id,lat)=>({"Identyfikator stacji":id,"Nazwa stacji":"S"+id,"WGS84 φ N":String(lat),"WGS84 λ E":"17.03"}),q=(id,c)=>({"Identyfikator stanowiska":id,"Wskaźnik - kod":c}),v={"Lista danych pomiarowych":[{Data:"2027-01-01 19:00:00","Wartość":9}]};
+ const a=load(NOW,u=>/gios/.test(u)?{"Lista stacji pomiarowych":[g(3,51.2),g(1,51.12),g(2,51.15),g(4,52)]}:/stanowiska\/1/.test(u)?{"Lista stanowisk pomiarowych dla podanej stacji":[q(10,"NO2")]}:/stanowiska\/2/.test(u)?{"Lista stanowisk pomiarowych dla podanej stacji":[q(20,"PM10"),q(21,"PM10"),q(22,"PM2.5")]}:/stanowiska\/3/.test(u)?{"Lista stanowisk pomiarowych dla podanej stacji":[q(30,"PM2.5")]}:/pyl\/20/.test(u)?new Response("",{status:400}):v),r=await a.loadDust();
+ assert.deepEqual(plain(r.map(s=>[s.id,s.pm25?.v??null,s.pm10?.v??null])),[[2,9,9],[3,9,null]]);assert.ok(!a.urls.some(u=>/stanowiska\/4/.test(u)))});
+test("szczyty do porównania: najbliższy i najwyższe, zawsze wyżej niż miejsce",()=>{
+ const P=[["Mały",50.1,20,400],["Bliski",49.9,20,600],["Średni",49.6,20,1700],["Wielki",49.2,20,2600],["Daleki",47,20,3000]];assert.deepEqual(plain(x.pickSpots(P,{name:"K",lat:50.06,lon:19.94,ele:219}).map(s=>s.name)),["K","Bliski","Średni","Wielki"]);assert.equal(x.pickSpots(P,{name:"G",lat:54.3,lon:18.6,ele:5}).length,0)});
+test("punkt z mapy działa bez nazwy i zawija długość geograficzną",async()=>{
+ const a=load(NOW,u=>/nazwa/.test(u)?new Response("",{status:503}):{elevation:12,timezone:"Asia/Tokyo"}),p=await a.describePoint(35.68123,139.7-360);assert.deepEqual(plain(p),{name:"35,681° 139,7°",lat:35.681,lon:139.7,ele:12,tz:"Asia/Tokyo"});
+ const b=load(NOW,u=>/nazwa/.test(u)?{address:{suburb:"Górka",town:"Sobótka"}}:{elevation:200,timezone:"Europe/Warsaw"});assert.equal((await b.describePoint(50.9,16.7)).name,"Górka, Sobótka")});
+
+test("odmowa z powodu równoczesnych zapytań jest ponawiana",async()=>{let n=0;const a=load(NOW,()=>n++?{ok:1}:new Response("Too many concurrent requests",{status:429}));assert.equal((await a.pull("prognoza")).status,200);assert.equal(n,2)});
+
+test("szansa na słońce poza miastem jest taka sama jak na mapie gór",()=>{
+ const app=root("public/app.js"),ctx={console,Intl,Date,setTimeout,clearTimeout,location:{protocol:"http:"},localStorage:{getItem:()=>null,setItem(){},removeItem(){}}};vm.createContext(ctx);
+ vm.runInContext([root("public/sky.js"),root("public/layers.js"),root("public/snow.js"),app.slice(0,app.indexOf("/* ---------- mapa ---------- */")),"globalThis.A={MODELS,at}"].join("\n"),ctx);const{MODELS,at}=ctx.A;
+ assert.deepEqual(plain(Object.fromEntries(Object.entries(x.CLOUD).map(([m,c])=>[m,[c[0],c[1],c[2]||1]]))),plain(Object.fromEntries(Object.entries(MODELS).map(([m,M])=>[m,[M.id,M.lv,M.wt||1]]))));
+ let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+ for(const p of x.SPOTS)for(let k=0;k<25;k++){const M={},n={key:p.name+k,floor:p.floor,m:{},H:{},T:{},W:{}};
+  for(const m in MODELS){const lv=MODELS[m].lv,low=[rnd()*100|0],mid=[rnd()*100|0],high=[rnd()*100|0],c=lv.map(()=>[rnd()<.4?0:rnd()*100|0]);n.m[m]={low,mid,high,c};M[m]={cloud_cover_low:low,cloud_cover_mid:mid,cloud_cover_high:high};lv.forEach((l,i)=>M[m][`cloud_cover_${l}hPa`]=c[i])}
+  for(const l of MODELS.gfs.lv){const H=[Math.round(44330*(1-(l/1013)**.19))];n.H[l]=H;M.gfs[`geopotential_height_${l}hPa`]=H}
+  near(x.sunChance(M,p,0),at([[n,1]],p.ele,0).sun,1e-5)}});
+test("każde źródło ma swój adres w nginx",()=>{
+ const c=root("docker/default.conf.template"),L=[...c.matchAll(/location (=|~) "?(\S+?)"? \{/g)].map(m=>m[1]==="="?u=>u===m[2]:u=>new RegExp(m[2]).test(u)),has=u=>L.some(f=>f("/"+u));
+ const tail={historia:["2027/12566"],stanowiska:["400"],pyl:["744"]};for(const k in x.SRC)for(const t of tail[k]||[""]){const u=x.SRC[k][0].split("?")[0]+t;assert.ok(has(u),u)}assert.ok(!has("api/wro/pyl/1/2"));assert.ok(!has("api/wro/historia/2027/99999"))});

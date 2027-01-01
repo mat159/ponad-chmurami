@@ -1,0 +1,191 @@
+"use strict";
+/* Wrocław albo miejsce wybrane doraźnie: pobieranie danych i obliczenia, bez rysowania.
+   Ładowany po sky.js (wschody i zachody), przed wroclaw.js. */
+const DAYS=7,PROXY=location.protocol!=="file:"; // plik z dysku pyta źródła wprost
+const clamp=(v,a,b)=>v<a?a:v>b?b:v,avg=a=>a.reduce((x,y)=>x+y,0)/a.length,sum=a=>a.reduce((x,y)=>x+y,0),ok=v=>v!=null&&Number.isFinite(v);
+/* ---------- miejsce ---------- */
+// Wybrane miejsce jest w adresie po znaku #, więc przetrwa odświeżenie i nie trafia na serwer razem ze stroną. Bez niego otwiera się Wrocław.
+const HOME={name:"Wrocław",lat:51.11,lon:17.03,ele:120,tz:"Europe/Warsaw"};
+const zoneOk=z=>{try{new Intl.DateTimeFormat("pl",{timeZone:z});return !!z}catch(e){return false}};
+function readPlace(hash){const q=new URLSearchParams((hash||"").replace(/^#/,"")),n=k=>/^-?\d+(\.\d+)?$/.test(q.get(k)||"")?+q.get(k):null,lat=n("lat"),lon=n("lon");
+ if(lat==null||lon==null||Math.abs(lat)>90||Math.abs(lon)>180)return HOME;
+ return{name:(q.get("n")||"").trim().slice(0,70)||`${lat}, ${lon}`,lat,lon,ele:n("h"),tz:zoneOk(q.get("tz"))?q.get("tz"):HOME.tz}}
+const placeHash=p=>"#"+new URLSearchParams({lat:+(+p.lat).toFixed(3),lon:+(+p.lon).toFixed(3),...(ok(p.ele)?{h:Math.round(p.ele)}:{}),tz:p.tz,n:p.name});
+const km=(a,b)=>{const r=Math.PI/180,s=Math.sin((b.lat-a.lat)*r/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin((b.lon-a.lon)*r/2)**2;return 12742*Math.asin(Math.sqrt(s))};
+const PLACE=readPlace(location.hash),CITY=PLACE,TZ=PLACE.tz,isHome=PLACE===HOME,NORMAL=km(PLACE,HOME)<20&&Math.abs((PLACE.ele??120)-120)<80; // normy policzyliśmy tylko dla Wrocławia
+const MODELS={
+ d2:{name:"ICON-D2",org:"DWD, siatka 2 km, 2 doby",id:"icon_d2"},
+ icon:{name:"ICON-EU",org:"DWD, 7 km",id:"icon_eu"},
+ ukmo:{name:"UKMO",org:"Met Office, 10 km",id:"ukmo_seamless"},
+ arp:{name:"ARPEGE",org:"Météo-France, 11 km",id:"meteofrance_arpege_europe"},
+ gfs:{name:"GFS",org:"NOAA, 25 km",id:"gfs_seamless"},
+ gem:{name:"GEM",org:"Kanada, 15 km",id:"gem_seamless"},
+ ecmwf:{name:"ECMWF",org:"Europa, 25 km",id:"ecmwf_ifs025"}},MK=Object.keys(MODELS);
+
+/* ---------- czas ---------- */
+const isoDay=t=>new Intl.DateTimeFormat("sv-SE",{timeZone:TZ}).format(t),addDays=(d,n)=>new Date(Date.parse(d)+n*864e5).toISOString().slice(0,10);
+const today=isoDay(new Date()),hourNow=()=>+new Intl.DateTimeFormat("en-GB",{timeZone:TZ,hour:"2-digit",hourCycle:"h23"}).format(new Date());
+const offOf=zone=>{const d=new Date(),f=z=>new Date(d.toLocaleString("en-US",{timeZone:z}));return Math.round((f(zone)-f("UTC"))/9e5)/4},off=offOf(TZ),offPL=offOf("Europe/Warsaw"); // IMGW i GIOŚ podają czas polski także dla miejsc w innej strefie
+const t0=Date.parse(today+"T00:00Z")-off*36e5; // północ w wybranym miejscu; godziny prognozy liczymy od niej
+const doy=d=>Math.round((Date.parse("2020-"+addDays(today,d).slice(5))-Date.parse("2020-01-01"))/864e5);
+
+/* ---------- źródła: przez nginx albo wprost ---------- */
+const IMGW="https://danepubliczne.imgw.pl/api/data/",GIOS="https://api.gios.gov.pl/pjp-api/v1/rest/";
+const SRC={prognoza:["api/forecast","https://api.open-meteo.com/v1/forecast"],teraz:["api/wro/teraz","https://api.open-meteo.com/v1/forecast"],
+ powietrze:["api/wro/powietrze","https://air-quality-api.open-meteo.com/v1/air-quality"],przeszle:["api/wro/przeszle","https://previous-runs-api.open-meteo.com/v1/forecast"],
+ historia:["api/wro/historia/","https://data.meteostat.net/hourly/"],stacje:["api/wro/stacje",IMGW+"meteo"],synop:["api/wro/synop",IMGW+"synop"],
+ ostrzezenia:["api/wro/ostrzezenia",IMGW+"warningsmeteo"],pyl:["api/wro/pyl/",GIOS+"data/getData/"],gios:["api/wro/gios",GIOS+"station/findAll?size=500"],stanowiska:["api/wro/stanowiska/",GIOS+"station/sensors/"],
+ powiat:["api/wro/powiat?xy=","https://uldk.gugik.gov.pl/?request=GetCountyByXY&result=teryt,county,voivodeship&xy="],szukaj:["api/wro/szukaj","https://geocoding-api.open-meteo.com/v1/search"],nazwa:["api/wro/nazwa","https://nominatim.openstreetmap.org/reverse"],wysokosc:["api/wro/wysokosc","https://api.open-meteo.com/v1/elevation"],radar:["api/wro/radar","https://api.rainviewer.com/public/weather-maps.json"]};
+// Open-Meteo odrzuca zbyt wiele równoczesnych zapytań z jednego adresu: najwyżej 3 naraz i ponowienie po odmowie
+let omBusy=0;const omWait=[],OM=new Set(["prognoza","teraz","powietrze","przeszle"]);
+async function pull(src,tail="",force){const go=()=>fetch(SRC[src][PROXY?0:1]+tail,{cache:force?"reload":"default",headers:PROXY&&force?{"X-Refresh":"1"}:{}});let r;
+ if(!OM.has(src))r=await go();else{if(omBusy>=3)await new Promise(f=>omWait.push(f));else omBusy++;
+  try{for(let n=1;;n++){r=await go();if(r.status!==429||n>4||!/concurrent/i.test(await r.clone().text()))break;await new Promise(f=>setTimeout(f,400*n+Math.random()*400))}}finally{omWait.length?omWait.shift()():omBusy--}}
+ if(!r.ok){const e=new Error(src+" "+r.status);e.status=r.status;e.body=await r.text().catch(()=>"");throw e}return r}
+const json=(...a)=>pull(...a).then(r=>r.json());
+const ask=(p,vars,more={})=>"?"+Object.entries({latitude:p.lat,longitude:p.lon,...vars,...more,timezone:more.timezone||TZ}).map(([k,v])=>`${k}=${k==="timezone"?encodeURIComponent(v):v}`).join("&");
+
+/* ---------- prognoza godzinowa ---------- */
+const VARS={t:"temperature_2m",a:"apparent_temperature",h:"relative_humidity_2m",p:"precipitation",pp:"precipitation_probability",sn:"snowfall",c:"cloud_cover",cl:"cloud_cover_low",cm:"cloud_cover_mid",ch:"cloud_cover_high",
+ w:"wind_speed_10m",wd:"wind_direction_10m",g:"wind_gusts_10m",pr:"pressure_msl",vis:"visibility",uv:"uv_index",sun:"sunshine_duration",code:"weather_code"};
+function parseForecast(d){const H=d?.hourly;if(H?.time?.[0]!==today+"T00:00")throw new Error("prognoza z innego dnia");
+ return Object.fromEntries(MK.map(m=>[m,Object.fromEntries(Object.entries(VARS).map(([k,v])=>[k,H[v+"_"+MODELS[m].id]||[]]))]).filter(([,x])=>x.t.some(ok)))}
+const loadForecast=async force=>{const r=await pull("prognoza",ask(CITY,{hourly:Object.values(VARS)},{start_date:today,end_date:addDays(today,DAYS),models:MK.map(m=>MODELS[m].id)}),force);
+ return{m:parseForecast(await r.json()),at:Date.parse(r.headers.get("X-Data-Date")||"")||Date.now(),old:/STALE|UPDATING/.test(r.headers.get("X-Cache")||"")}};
+
+/* ---------- pomiary z przeszłości i trafność modeli ---------- */
+const CHECK={t:{v:"temperature_2m",col:4},h:{v:"relative_humidity_2m",col:6},w:{v:"wind_speed_10m",col:14}},PAST=30;
+function parseHistory(csv,obs={t:{},h:{},w:{}}){ // dwd_mosmix to prognoza dopisana tam, gdzie brakuje pomiaru, więc ją pomijamy
+ for(const l of csv.trim().split(/\r?\n/).slice(1)){const c=l.split(","),k=`${c[0]}-${c[1].padStart(2,"0")}-${c[2].padStart(2,"0")}T${c[3].padStart(2,"0")}:00`;
+  for(const q in CHECK){const i=CHECK[q].col;if(c[i]!==""&&c[i]!=null&&!/mosmix/.test(c[i+1]))obs[q][k]=+c[i]}}return obs}
+async function gunzip(r){const b=new Uint8Array(await r.arrayBuffer());if(b[0]!==31||b[1]!==139)return new TextDecoder().decode(b); // serwer mógł rozpakować plik sam
+ return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).text()}
+const mae=a=>a.length?sum(a.map(Math.abs))/a.length:null;
+/* Poprawka modelu to jego średni błąd o danej porze doby (8 przedziałów po 3 godziny), przyciągany do średniej z całej doby, gdy pomiarów jest mało.
+   Waga rośnie, gdy po poprawce model myli się mniej. Sprawdzone na lipcu–grudniu 2026: błąd mniejszy o 4% (temperatura), 5% (wilgotność), 9% (wiatr). */
+function learn(E,skip=-1){const e=[],by=Array.from({length:8},()=>[]);E.forEach((x,i)=>{if(x==null||(i/24|0)===skip)return;e.push(x);by[i%24/3|0].push(x)});
+ if(e.length<100)return null;const b=avg(e),bias=by.map(z=>(sum(z)+b*20)/(z.length+20));let s=0;E.forEach((x,i)=>{if(x!=null&&(i/24|0)!==skip)s+=Math.abs(x-bias[i%24/3|0])});return{bias,w:1/Math.max(.05,s/e.length)**2}}
+function score(past,obs){const time=past.hourly.time,out={};
+ for(const q in CHECK){const E={},R={m:{},raw:null,fixed:null,n:0};
+  for(const m of MK){const f=past.hourly[`${CHECK[q].v}_previous_day1_${MODELS[m].id}`]||[];E[m]=time.map((t,i)=>ok(f[i])&&ok(obs[q][t])?f[i]-obs[q][t]:null);const L=learn(E[m]),e=E[m].filter(ok);if(L)R.m[m]={...L,mae:mae(e),mean:avg(e)}}
+  const raw=[],fixed=[],ms=Object.keys(R.m); // poprawkę oceniamy na dniu, którego nie użyto do jej policzenia
+  for(let d=0;d<time.length/24;d++){const L=Object.fromEntries(ms.map(m=>[m,learn(E[m],d)]));
+   for(let i=d*24;i<d*24+24;i++){const x=ms.filter(m=>ok(E[m][i])&&L[m]);if(!x.length)continue;raw.push(avg(x.map(m=>E[m][i])));const W=sum(x.map(m=>L[m].w));fixed.push(sum(x.map(m=>L[m].w*(E[m][i]-L[m].bias[i%24/3|0])))/W)}}
+  R.n=raw.length;R.raw=mae(raw);R.fixed=mae(fixed);out[q]=R.n?R:null}
+ return out}
+async function loadScore(force){ // doby UTC, bo tak zapisane są pomiary
+ const[all,syn]=await imgw(),st=archiveStation(all,syn);if(!st)return null;
+ const end=addDays(today,-1),start=addDays(today,-PAST),years=[...new Set([start.slice(0,4),end.slice(0,4)])],obs={t:{},h:{},w:{}};
+ const[past,...files]=await Promise.all([json("przeszle",ask({lat:st.lat,lon:st.lon},{hourly:Object.values(CHECK).map(c=>c.v+"_previous_day1")},{start_date:start,end_date:end,models:MK.map(m=>MODELS[m].id),timezone:"UTC"}),force),
+  ...years.map(y=>pull("historia",`${y}/${st.wmo}${PROXY?"":".csv.gz"}`,force).then(gunzip).catch(()=>null))]);
+ files.filter(Boolean).forEach(f=>parseHistory(f,obs));return{...score(past,obs),station:st}}
+
+/* ---------- jedna prognoza z wielu modeli ---------- */
+function blend(F,S,k,h){ // średnia ważona po poprawce, razem z rozrzutem modeli
+ const q=S?.[k],v=[];for(const m in F){const x=F[m][k][h];if(!ok(x))continue;const s=q?.m[m],y=x-(s?s.bias[((h-off)%24+24)%24/3|0]:0);v.push([m,k==="h"?clamp(y,0,100):k==="w"?Math.max(0,y):y,q?s?.w??Math.min(...Object.values(q.m).map(z=>z.w)):1])}
+ if(!v.length)return null;const W=sum(v.map(x=>x[2])),y=v.map(x=>x[1]);return{v:sum(v.map(x=>x[1]*x[2]))/W,lo:Math.min(...y),hi:Math.max(...y),per:Object.fromEntries(v)}}
+const dewPoint=(t,h)=>{const g=Math.log(Math.max(h,1)/100)+17.62*t/(243.12+t);return 243.12*g/(17.62-g)};
+function hourly(F,S){const out=[];
+ for(let h=0;h<DAYS*24;h++){const T=blend(F,S,"t",h);if(!T){out.push(null);continue}
+  const g=(k,i=h)=>Object.keys(F).map(m=>F[m][k][i]??(i>h?F[m][k][h]:null)).filter(ok),a=(k,i)=>{const v=g(k,i);return v.length?avg(v):null};
+  const H=blend(F,S,"h",h),W=blend(F,S,"w",h),n=h+1,P=g("p",n),G=g("g",n),dr=g("wd").map(x=>x*RAD),code=g("code"),feel=a("a"),raw=a("t"); // opad, porywy i słońce to wartości z poprzedniej godziny, więc dla 14:00–15:00 bierzemy 15:00
+  out.push({h,t:T.v,tlo:T.lo,thi:T.hi,a:feel==null?T.v:feel+T.v-raw,hum:H?.v??null,hlo:H?.lo,hhi:H?.hi,dew:H?dewPoint(T.v,H.v):null,
+   p:P.length?avg(P):null,phi:P.length?Math.max(...P):null,wet:P.filter(x=>x>=.1).length,n:P.length,pp:a("pp",n),sn:a("sn",n),c:a("c"),cl:a("cl"),cm:a("cm"),ch:a("ch"),
+   w:W?.v??null,g:G.length?avg(G):null,ghi:G.length?Math.max(...G):null,wd:dr.length?(Math.atan2(sum(dr.map(Math.sin)),sum(dr.map(Math.cos)))/RAD+360)%360:null,
+   pr:a("pr"),vis:a("vis"),uv:a("uv",n),sun:a("sun",n)==null?null:clamp(a("sun",n)/60,0,60),storm:code.filter(c=>c>=95).length,fog:code.filter(c=>c===45||c===48).length})}
+ return out}
+function daily(F,S,X,d,from=0){ // from: pierwsza godzina doby, którą bierzemy pod uwagę
+ const x=X.slice(d*24+from,d*24+24).filter(Boolean);if(!x.length)return null;const{rise,set}=riseSet(CITY.lat,CITY.lon,d),light=x.filter(o=>o.h+1>rise&&o.h<set);
+ const full=Object.keys(F).filter(m=>{for(let i=d*24;i<d*24+24;i++)if(!ok(F[m].t[i]))return false;return true}),per=(k,f,shift=1)=>full.map(m=>{const v=[];for(let i=d*24+from;i<d*24+24;i++)v.push(F[m][k][i+shift]??F[m][k][i]);return v.every(ok)?f(v):null}).filter(ok);
+ const mx=x.reduce((a,b)=>b.t>a.t?b:a),mn=x.reduce((a,b)=>b.t<a.t?b:a),rain=per("p",sum),top=full.map(m=>{const v=x.map(o=>blend({[m]:F[m]},S,"t",o.h)?.v).filter(ok);return v.length?Math.max(...v):null}).filter(ok),m=(k,l=x)=>{const v=l.map(o=>o[k]).filter(ok);return v.length?avg(v):null},peak=k=>x.filter(o=>ok(o[k])).reduce((a,b)=>!a||b[k]>a[k]?b:a,null);
+ return{d,models:full.length,max:mx.t,min:mn.t,maxAt:mx.h%24,tlo:top.length?Math.min(...top,mx.t):mx.tlo,thi:top.length?Math.max(...top,mx.t):mx.thi,feel:Math.min(...x.map(o=>o.a)),feelHi:Math.max(...x.map(o=>o.a)),rain:rain.length?avg(rain):sum(x.map(o=>o.p||0)),rlo:rain.length?Math.min(...rain):null,rhi:rain.length?Math.max(...rain):null,rainy:rain.filter(v=>v>=.5).length,rn:rain.length,
+  snow:sum(x.map(o=>o.sn||0)),c:m("c",light.length?light:x),hum:m("hum"),sun:sum(x.map(o=>o.sun||0))/60,g:peak("g"),ghi:peak("ghi"),uv:peak("uv"),vis:x.map(o=>o.vis).filter(ok).sort((a,b)=>a-b)[0]??null,pr:m("pr"),storm:Math.max(...x.map(o=>o.storm)),fog:x.filter(o=>o.fog>=2).length,rise,set,light:light.length,norm:NORMAL?NORMY.max[doy(d)]:null,normMin:NORMAL?NORMY.min[doy(d)]:null,hours:x}}
+
+/* ---------- zdanie na górze ---------- */
+const spans=(l,f)=>{const r=[];for(const o of l){if(!f(o))continue;const z=r[r.length-1];z&&z[1]===o.h?z[1]=o.h+1:r.push([o.h,o.h+1])}return r}; // ciągi godzin [od, do)
+function verdict(D){ // dwie najważniejsze rzeczy: niebo albo zagrożenie i opady
+ const g=D.g?.g||0,snowy=D.snow>=.5&&D.max<4,r=D.rain,wet=r>=1||D.rainy>D.rn/2;
+ const A=D.storm>=2?"możliwe burze":g>=70?"bardzo silny wiatr":g>=50?"wietrznie":D.max>=30?"upalnie":D.max<0?"mróz cały dzień":D.fog>=3?"mgliście":D.light&&D.c<30?"słonecznie":D.light&&D.c<65?"słońce i chmury":D.c<30?"bezchmurnie":"pochmurno";
+ const B=wet?snowy?r>=5?"dużo śniegu":"śnieg":r>=15?"ulewnie":r>=5?"deszczowo":"trochę deszczu":r>=.2||D.rhi>=1?"prawie bez opadów":"sucho";
+ const bad=/burze|wiatr|wietrznie|mgliście|pochmurno|mróz/.test(A),good=!wet;return{A,B,join:bad===good?", ale ":D.storm>=2||/ i /.test(A)?", ":" i "}}
+
+/* ---------- kiedy wyjść: 0 dobrze, 1 na granicy, 2 poza limitem ---------- */
+const ACT0={rower:{name:"Rower",g:45,cold:-5,p:.2},bieg:{name:"Bieganie",g:60,cold:-10,p:.5},spacer:{name:"Spacer",g:65,cold:-10,p:.3}},COMMON0={hot:32,pm:50};
+function rate(o,L,C,pm){const r=[],add=(k,t)=>k&&r.push([k,t]);
+ add(o.storm>=2?2:o.storm?1:0,"burza");add(o.g>L.g?2:o.g>.8*L.g?1:0,"porywy");add(o.a<L.cold?2:o.a<L.cold+3?1:0,"zimno");add(o.a>C.hot?2:o.a>C.hot-3?1:0,"upał");
+ add(o.p>L.p?2:o.p>L.p/2||o.wet>o.n/2?1:0,"opady");add(ok(pm)?pm>C.pm?2:pm>C.pm/2?1:0:0,"smog");
+ r.sort((a,b)=>b[0]-a[0]);return{k:r.length?r[0][0]:0,why:r.map(x=>x[1])}}
+function bestTime(hs){ // hs: [{h, k}] z jednej doby; najdłuższy dobry ciąg między 6:00 a 22:00
+ const l=hs.filter(o=>o.h%24>=6&&o.h%24<22),pick=k=>spans(l,o=>o.k<=k).sort((a,b)=>b[1]-b[0]-(a[1]-a[0]))[0];if(!l.length)return{k:null};
+ const a=pick(0);if(a&&a[1]-a[0]>=2)return{k:0,from:a[0],to:a[1],all:a[1]-a[0]===l.length};const b=pick(1);if(b)return{k:1,from:b[0],to:b[1],all:b[1]-b[0]===l.length};return{k:2}}
+
+/* ---------- słońce poza miastem: ten sam sposób liczenia co na mapie gór ---------- */
+const SUNDAYS=5,HOMESPOTS=[{name:"Wrocław",lat:51.11,lon:17.03,ele:120,floor:115},{name:"Ślęża",lat:50.8641,lon:16.7075,ele:718,floor:160},{name:"Wielka Sowa",lat:50.6803,lon:16.4856,ele:1015,floor:330},{name:"Śnieżka",lat:50.736,lon:15.7396,ele:1603,floor:420}];
+function pickSpots(peaks,p){ // najbliższy szczyt, najwyższy do 60 km i najwyższy do 120 km
+ const l=peaks.map(([name,lat,lon,ele])=>({name,lat,lon,ele,km:km(p,{lat,lon})})).filter(x=>x.km<=120&&x.ele>=(p.ele??0)+300).sort((a,b)=>a.km-b.km),top=a=>a.reduce((x,y)=>!x||y.ele>x.ele?y:x,null);
+ const r=[...new Set([l[0],top(l.filter(x=>x.km<=60)),top(l)].filter(Boolean))].sort((a,b)=>a.ele-b.ele);return r.length?[{...p,ele:p.ele??0,km:0},...r]:[]}
+async function addFloors(l){ // dno doliny: niski percentyl terenu wokół, tak jak na mapie gór; niżej model liczy już pod ziemią
+ const g=[-2,-1,0,1,2],pts=l.flatMap(p=>g.flatMap(a=>g.map(b=>[p.lat+a*.05,p.lon+b*.075]))),e=(await json("wysokosc",`?latitude=${pts.map(x=>x[0].toFixed(3))}&longitude=${pts.map(x=>x[1].toFixed(3))}`)).elevation;
+ return l.map((p,i)=>({...p,floor:Math.max(0,e.slice(i*25,i*25+25).sort((a,b)=>a-b)[1])}))}
+const CLOUD={icon:["icon_eu",[950,925,900,850,800,700,600,500]],ukmo:["ukmo_global_deterministic_10km",[950,925,900,850,800,750,700,650,600,500]],arp:["meteofrance_arpege_europe",[950,925,900,850,800,750,700,650,600,500]],
+ gfs:["gfs_seamless",[950,925,900,875,850,825,800,775,750,700,650,600,500]],gem:["gem_global",[950,925,900,875,850,800,750,700,650,600,500]],ecmwf:["ecmwf_ifs025",[925,850,700,600,500],.5]}; // trzecia liczba: waga
+async function loadSpots(SPOTS,force){const rs=await Promise.all(Object.entries(CLOUD).map(([m,[id,lv]])=>{const v=["cloud_cover_low","cloud_cover_mid","cloud_cover_high",...lv.map(l=>`cloud_cover_${l}hPa`),...(m==="gfs"?lv.map(l=>`geopotential_height_${l}hPa`):[])];
+  return json("prognoza",ask({lat:SPOTS.map(p=>p.lat),lon:SPOTS.map(p=>p.lon)},{hourly:v},{start_date:today,end_date:addDays(today,SUNDAYS-1),models:id}),force).then(d=>[m,d.map(x=>x.hourly)]).catch(()=>null)}));
+ const M=Object.fromEntries(rs.filter(Boolean));if(!M.gfs)throw new Error("brak wysokości poziomów");return SPOTS.map((p,i)=>Array.from({length:SUNDAYS*24},(_,h)=>sunChance(Object.fromEntries(Object.entries(M).map(([m,d])=>[m,d[i]])),p,h)))}
+function sunChance(M,p,h){let s=0,W=0;
+ for(const m in M){const[,lv,wt=1]=CLOUD[m],x=M[m],z=[],c=[],lo=[],mi=[];if(!ok(x.cloud_cover_low[h]))continue;
+  for(const l of lv){const H=Math.round(M.gfs[`geopotential_height_${l}hPa`][h]),v=x[`cloud_cover_${l}hPa`][h];if(!ok(v)||H<p.floor)continue;(l>=800?lo:mi).push(z.length);z.push(H);c.push(clamp(v/100,0,1))}
+  if(z.length<3)continue;
+  const fit=(ix,target,top)=>{if(!ix.length)return;let mx=0,at=top?ix[ix.length-1]:ix[0];for(const i of ix)if(c[i]>mx){mx=c[i];at=i}
+   if(mx<.1){if(target>=.3)c[at]=target;else for(const i of ix)c[i]=Math.min(c[i],target);return}const f=Math.min(3,target/mx);for(const i of ix)c[i]=Math.min(1,c[i]*f)};
+  fit(lo,x.cloud_cover_low[h]/100,false);fit(mi,(x.cloud_cover_mid[h]??0)/100,true);
+  const C=q=>{let i=0;while(i<z.length-2&&z[i+1]<q)i++;const f=clamp((q-z[i])/(z[i+1]-z[i]),0,1);return c[i]+(c[i+1]-c[i])*f};
+  const S=q=>{let up=0;for(let y=97*50;y>=q;y-=50)up=Math.max(up,C(y));return(1-up)*(1-.4*(x.cloud_cover_high[h]??0)/100)},a=Math.floor(p.ele/50)*50,f=(p.ele-a)/50; // jak na mapie: co 50 m, między nimi liniowo
+  s+=wt*(S(a)*(1-f)+S(a+50)*f);W+=wt}
+ return W?s/W:null}
+
+/* ---------- teraz: stacje, pył, ostrzeżenia, najbliższe godziny ---------- */
+const utc=s=>s?Date.parse(s.replace(" ","T")+"Z"):NaN,fresh=(t,min)=>Date.now()-t<min*6e4,n_=v=>v==null||v===""?null:+v;
+function parseStation(a){const s=Array.isArray(a)?a[0]:a;if(!s)return null;const g=(k,min=90)=>{const t=utc(s[k+"_data"]),v=n_(s[k]);return ok(v)&&fresh(t,min)?{v,at:t}:null}; // czas na stacjach jest w UTC
+ return{t:g("temperatura_powietrza"),ground:g("temperatura_gruntu"),hum:g("wilgotnosc_wzgledna"),w:g("wiatr_srednia_predkosc"),g:g("wiatr_poryw_10min"),gmax:g("wiatr_predkosc_maksymalna"),wd:g("wiatr_kierunek"),p:g("opad_10min",40)}}
+function mergeStations(l){const r={};for(const s of l)for(const k in s||{})r[k]??=s[k];return r} // lotnisko, a gdy czegoś nie podaje, druga stacja
+const STKM=30,STUP=150,nameCase=t=>t.toLowerCase().replace(/(^|[\s-])(\p{L})/gu,(m,a,b)=>a+b.toUpperCase());
+const place_=s=>({name:nameCase(s.nazwa_stacji||""),kod:String(s.kod_stacji),lat:+s.lat,lon:+s.lon,ele:n_(s.wysokosc_npm)});
+const around_=(l,p,max,up=STUP)=>l.map(s=>({...s,km:km(p,s)})).filter(s=>s.km<=max&&(!ok(s.ele)||!ok(p.ele)||Math.abs(s.ele-p.ele)<=up)).sort((a,b)=>a.km-b.km);
+const nearStations=(all,p=PLACE)=>around_((all||[]).map(s=>({...place_(s),src:s})),p,STKM).map(({src,...s})=>({...s,...parseStation(src)})).filter(s=>s.t).slice(0,3);
+// Kod stacji synoptycznej zaczyna się od 3, a kończy trzema cyframi numeru WMO: 351160424 to 12424
+const wmoOf=(all,syn)=>{const ids=new Set((syn||[]).map(s=>s.id_stacji));return(all||[]).filter(s=>/^3/.test(s.kod_stacji)).map(s=>({...place_(s),wmo:"12"+String(s.kod_stacji).slice(-3)})).filter(s=>ids.has(s.wmo))};
+const archiveStation=(all,syn,p=PLACE)=>around_(wmoOf(all,syn),p,50)[0]||null;
+function parseSynop(s){if(!s)return null;const at=utc(`${s.data_pomiaru} ${String(s.godzina_pomiaru).padStart(2,"0")}:00:00`);return ok(n_(s.cisnienie))&&fresh(at,240)?{at,pr:+s.cisnienie}:null}
+const nearPressure=(all,syn,p=PLACE)=>{for(const w of around_(wmoOf(all,syn),p,60,1e4).filter(w=>ok(w.ele)&&w.ele<500)){const r=parseSynop(syn.find(s=>s.id_stacji===w.wmo));if(r)return{...r,name:w.name,km:w.km}}return null}; // ciśnienie jest sprowadzone do poziomu morza; w górach to przeliczenie zawodzi
+let lists=null,listsAt=0;const imgw=force=>{if(!lists||force||Date.now()-listsAt>3e5){listsAt=Date.now();lists=Promise.all([json("stacje","",force),json("synop","",force)]).then(l=>{if(!l.every(Array.isArray))throw new Error("lista stacji");return l});lists.catch(()=>lists=null)}return lists};
+async function loadCounty(){if(isHome)return{teryt:"0264",woj:"dolnośląskie"};if(PLACE.lat<48.9||PLACE.lat>55||PLACE.lon<14||PLACE.lon>24.3)return null;const r=await(await pull("powiat",`${PLACE.lon},${PLACE.lat},4326`)).text(),[t,,woj]=(r.split("\n")[1]||"").split("|");if(/^\d{4}$/.test(t))return{teryt:t,woj};if(/^-1/.test(r))return null;throw new Error("powiat")} // null: poza Polską
+function parseWarnings(a,teryt="0264"){const day=s=>Date.parse(s.replace(" ","T")+"Z")-offPL*36e5,now=Date.now(); // pusta lista to brak ostrzeżeń, a inna odpowiedź to awaria źródła
+ if(!Array.isArray(a)){if(/brak|no products/i.test(a?.message||""))return{city:[],region:[]};throw new Error("ostrzeżenia")}
+ const l=a.map(w=>({name:w.nazwa_zdarzenia,level:+w.stopien,from:day(w.obowiazuje_od),to:day(w.obowiazuje_do),text:w.tresc,prob:w.prawdopodobienstwo,teryt:w.teryt||[]})).filter(w=>w.to>now).sort((a,b)=>b.level-a.level||a.from-b.from);
+ return{city:l.filter(w=>w.teryt.includes(teryt)),region:l.filter(w=>!w.teryt.includes(teryt)).map(w=>({...w,n:w.teryt.filter(t=>t.startsWith(teryt.slice(0,2))).length})).filter(w=>w.n)}}
+function parseDust(d){const l=(d?.["Lista danych pomiarowych"]||[]).filter(x=>ok(x["Wartość"])).map(x=>({v:x["Wartość"],at:utc(x.Data)-offPL*36e5})).sort((a,b)=>b.at-a.at);return l[0]&&fresh(l[0].at,300)?l[0]:null} // GIOŚ podaje czas lokalny
+async function loadDust(force){ // dwie najbliższe stacje GIOŚ, które podają pył na bieżąco
+ const l=around_(((await json("gios"))["Lista stacji pomiarowych"]||[]).map(s=>({id:s["Identyfikator stacji"],name:s["Ulica"]?`${s["Nazwa miasta"]}, ${s["Ulica"]}`:s["Nazwa stacji"],lat:+s["WGS84 φ N"],lon:+s["WGS84 λ E"]})),PLACE,20).slice(0,5);
+ const r=await Promise.all(l.map(async s=>{try{const q=(await json("stanowiska",s.id))["Lista stanowisk pomiarowych dla podanej stacji"]||[],get=async c=>(await Promise.all(q.filter(x=>x["Wskaźnik - kod"]===c).map(x=>json("pyl",x["Identyfikator stanowiska"],force).then(parseDust).catch(()=>null)))).find(Boolean)||null; // stanowiska ręczne odpowiadają błędem
+  const[pm25,pm10]=await Promise.all([get("PM2.5"),get("PM10")]);return pm25||pm10?{...s,pm25,pm10}:null}catch(e){return null}}));return r.filter(Boolean).slice(0,2)}
+const PMIX={pm25:[13,35,55,75,110],pm10:[20,50,80,110,150]},PMTXT=["bardzo dobre","dobre","umiarkowane","dostateczne","złe","bardzo złe"],pmClass=(k,v)=>{const i=PMIX[k].findIndex(x=>v<=x);return i<0?5:i};
+function parseNowcast(d){const M=d.minutely_15,H=d.hourly,now=Date.now(),t=s=>Date.parse(s+"Z")-off*36e5; // wartość z 14:15 to suma od 14:00
+ const q=M.time.map((x,i)=>({from:t(x)-9e5,to:t(x),p:M.precipitation[i],sn:M.snowfall?.[i]||0})).filter(x=>x.to>now&&ok(x.p)),i=q.findIndex(x=>x.p>=.05),j=i<0?-1:q.findIndex((x,k)=>k>i&&x.p<.05);
+ const k=H.time.findIndex(x=>t(x)>now-36e5);if(!q.length)return null;return{q,start:i<0?null:q[i].from<=now?0:q[i].from,stop:j<0?null:q[j].from,snow:i>=0&&q[i].sn>0,until:q.length?q[q.length-1].to:null,c:H.cloud_cover[k]??null}}
+const POLLEN={alder_pollen:"olsza",birch_pollen:"brzoza",grass_pollen:"trawy",mugwort_pollen:"bylica",ragweed_pollen:"ambrozja"};
+function parseAir(d){const H=d.hourly;if(H.time[0]!==today+"T00:00")throw new Error("prognoza z innego dnia");return{pm25:H.pm2_5,pm10:H.pm10,o3:H.ozone,no2:H.nitrogen_dioxide,pollen:Object.entries(POLLEN).map(([k,name])=>({name,v:H[k]||[]}))}}
+const loadAir=force=>json("powietrze",ask(CITY,{hourly:["pm2_5","pm10","ozone","nitrogen_dioxide",...Object.keys(POLLEN)]},{start_date:today,end_date:addDays(today,3)}),force).then(parseAir);
+async function loadWarnings(force){const c=await loadCounty();if(!c)return{abroad:true};const a=await json("ostrzezenia","",force).catch(e=>{if(e.status===404)return JSON.parse(e.body);throw e});return{...parseWarnings(a,c.teryt),woj:c.woj}}
+async function loadNow(force){const soft=p=>p.catch(()=>null),[l,warn,next,dust]=await Promise.all([soft(imgw(force)),soft(loadWarnings(force)),
+  soft(json("teraz",ask(CITY,{minutely_15:["precipitation","snowfall"],hourly:["cloud_cover"]},{past_hours:1,forecast_hours:3,forecast_minutely_15:24,models:"icon_d2"}),force).then(parseNowcast)),soft(loadDust(force))]);
+ const near=l?nearStations(l[0]):[];return{st:mergeStations(near),stations:l&&near,synop:l&&nearPressure(...l),warn,next,dust:dust||[]}}
+
+/* ---------- wyszukiwanie miejsca ---------- */
+const woj=t=>(t||"").replace(/^Województwo /i,"");
+async function findPlaces(q){const d=await json("szukaj",`?name=${encodeURIComponent(q)}&count=8&language=pl&format=json`);
+ return(d.results||[]).map(r=>({name:r.name,lat:r.latitude,lon:r.longitude,ele:r.elevation>-500&&r.elevation<9000?r.elevation:null,tz:r.timezone||HOME.tz,info:[woj(r.admin1),r.admin3&&r.admin3!==r.name?r.admin3:"",r.country_code==="PL"?"":r.country].filter(Boolean).join(", ")}))}
+function osmName(d){const a=d?.address||{},main=a.city||a.town||a.village||a.municipality||a.county,loc=a.village||a.hamlet||a.suburb||a.quarter||a.neighbourhood;return main&&loc&&loc!==main?`${loc}, ${main}`:main||d?.name||""}
+async function describePoint(lat,lon){ // punkt z mapy: strefa i wysokość są potrzebne, nazwa nie
+ lat=+lat.toFixed(3);lon=+(((lon+540)%360+360)%360-180).toFixed(3);const[m,n]=await Promise.all([json("teraz",ask({lat,lon},{hourly:"temperature_2m"},{forecast_hours:1,timezone:"auto"})),json("nazwa",`?lat=${lat}&lon=${lon}&zoom=14&format=jsonv2&accept-language=pl`).catch(()=>null)]);
+ return{name:osmName(n)||`${String(lat).replace(".",",")}° ${String(lon).replace(".",",")}°`,lat,lon,ele:m.elevation??null,tz:zoneOk(m.timezone)?m.timezone:HOME.tz}}
