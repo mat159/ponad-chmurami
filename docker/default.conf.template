@@ -211,6 +211,23 @@ server {
     proxy_set_header Host $h;
     proxy_pass https://$h/reverse?$args;
   }
+  # Meldunki z lotnisk: METAR co pół godziny, TAF co kilka godzin.
+  location = /api/wro/metar {
+    include /etc/nginx/wspolne.conf;
+    proxy_cache_valid 200 204 5m;
+    set $h aviationweather.gov;
+    proxy_ssl_name $h;
+    proxy_set_header Host $h;
+    proxy_pass https://$h/api/data/metar?$args;
+  }
+  location = /api/wro/taf {
+    include /etc/nginx/wspolne.conf;
+    proxy_cache_valid 200 204 15m;
+    set $h aviationweather.gov;
+    proxy_ssl_name $h;
+    proxy_set_header Host $h;
+    proxy_pass https://$h/api/data/taf?$args;
+  }
   location = /api/wro/radar {
     include /etc/nginx/wspolne.conf;
     proxy_cache_valid 200 2m;
