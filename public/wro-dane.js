@@ -35,7 +35,8 @@ const SRC={prognoza:["api/forecast","https://api.open-meteo.com/v1/forecast"],te
  powietrze:["api/wro/powietrze","https://air-quality-api.open-meteo.com/v1/air-quality"],przeszle:["api/wro/przeszle","https://previous-runs-api.open-meteo.com/v1/forecast"],
  historia:["api/wro/historia/","https://data.meteostat.net/hourly/"],stacje:["api/wro/stacje",IMGW+"meteo"],synop:["api/wro/synop",IMGW+"synop"],
  ostrzezenia:["api/wro/ostrzezenia",IMGW+"warningsmeteo"],pyl:["api/wro/pyl/",GIOS+"data/getData/"],gios:["api/wro/gios",GIOS+"station/findAll?size=500"],stanowiska:["api/wro/stanowiska/",GIOS+"station/sensors/"],
- powiat:["api/wro/powiat?xy=","https://uldk.gugik.gov.pl/?request=GetCountyByXY&result=teryt,county,voivodeship&xy="],szukaj:["api/wro/szukaj","https://geocoding-api.open-meteo.com/v1/search"],nazwa:["api/wro/nazwa","https://nominatim.openstreetmap.org/reverse"],wysokosc:["api/wro/wysokosc","https://api.open-meteo.com/v1/elevation"],metar:["api/wro/metar",AVW+"metar"],taf:["api/wro/taf",AVW+"taf"],radar:["api/wro/radar","https://api.rainviewer.com/public/weather-maps.json"]};
+ powiat:["api/wro/powiat?xy=","https://uldk.gugik.gov.pl/?request=GetCountyByXY&result=teryt,county,voivodeship&xy="],szukaj:["api/wro/szukaj","https://geocoding-api.open-meteo.com/v1/search"],nazwa:["api/wro/nazwa","https://nominatim.openstreetmap.org/reverse"],wysokosc:["api/wro/wysokosc","https://api.open-meteo.com/v1/elevation"],metar:["api/wro/metar",AVW+"metar"],taf:["api/wro/taf",AVW+"taf"],
+ mapa:["api/wro/mapa","https://www.dwd.de/DWD/wetter/wv_spez/hobbymet/wetterkarten/bwk_bodendruck_na_ana.png"],sondaz:["api/wro/sondaz/","https://weather.uwyo.edu/wsgi/sounding?id=12425&src=UNKNOWN&type=TEXT:CSV&datetime="],radar:["api/wro/radar","https://api.rainviewer.com/public/weather-maps.json"]};
 // Open-Meteo odrzuca zbyt wiele równoczesnych zapytań z jednego adresu: najwyżej 3 naraz i ponowienie po odmowie
 let omBusy=0;const omWait=[],OM=new Set(["prognoza","teraz","powietrze","przeszle"]);
 async function pull(src,tail="",force){const go=()=>fetch(SRC[src][PROXY?0:1]+tail,{cache:force?"reload":"default",headers:PROXY&&force?{"X-Refresh":"1"}:{}});let r;
@@ -179,6 +180,44 @@ async function loadAirport(force){const a=(s,q)=>pull(s,`?format=json&${q}`,forc
  if(isHome){const[m,t]=await Promise.all([a("metar","ids=EPWR"),a("taf","ids=EPWR").catch(()=>[])]);return m.length?{m:m[0],taf:t[0]||null,km:km(PLACE,m[0])}:null}
  const{lat,lon}=PLACE,w=Math.min(5,1/Math.max(.2,Math.cos(lat*Math.PI/180))),l=await a("metar",`bbox=${[clamp(lat-1,-90,90),clamp(lon-w,-180,180),clamp(lat+1,-90,90),clamp(lon+w,-180,180)].map(x=>x.toFixed(2))}`),m=l.map(s=>({...s,km:km(PLACE,s)})).filter(s=>s.km<=100).sort((x,y)=>x.km-y.km)[0];
  return m?{m,taf:(await a("taf",`ids=${encodeURIComponent(m.icaoId)}`).catch(()=>[]))[0]||null,km:m.km}:null}
+
+/* ---------- mapa synoptyczna DWD ---------- */
+// Mapa jest w rzucie stereograficznym biegunowym. Stałe odczytane z siatki 50–70°N wzdłuż południka 10°E, w pikselach obrazu o tym rozmiarze.
+const CHART={w:4389,h:3114,x0:2791,y0:-617,k:6614,lon0:10};
+function chartXY(lat,lon){const r=CHART.k*Math.tan((90-lat)*Math.PI/360),a=(lon-CHART.lon0)*Math.PI/180,x=CHART.x0+r*Math.sin(a),y=CHART.y0+r*Math.cos(a);return x>=0&&y>=0&&x<=CHART.w&&y<=CHART.h?[x,y]:null}
+// Analiza powstaje co 6 godzin i jest gotowa 1–3 godziny później, więc termin wynika z czasu publikacji pliku
+const chartTerm=t=>Math.floor(t/216e5)*216e5;
+async function loadChart(force){const r=await pull("mapa","",force),t=Date.parse(r.headers.get("Last-Modified")||"");return{blob:await r.blob(),term:ok(t)?chartTerm(t):null}}
+
+/* ---------- profil pionowy: sondaż i prognoza ---------- */
+const SONDE={name:"Wrocław",lat:51.114,lon:16.882},SKM=100,hasSonde=km(PLACE,SONDE)<=SKM;
+const vap=t=>6.112*Math.exp(17.67*t/(t+243.5)),mixOf=(e,p)=>.62197*e/(p-e),dewOfMix=(w,p)=>{const l=Math.log(w*p/(.62197+w)/6.112);return 243.5*l/(17.67-l)}; // prężność pary w hPa, stosunek zmieszania w kg/kg
+const KAP=.2857,dryT=(th,p)=>(th+273.15)*(p/1000)**KAP-273.15,thetaOf=(t,p)=>(t+273.15)*(1000/p)**KAP-273.15,virt=(t,w)=>(t+273.15)*(1+.61*w);
+function moistStep(t,p,q){const f=(t,p)=>{const K=t+273.15,w=mixOf(vap(t),p);return(287.05*K+2.501e6*w)/(p*(1005.7+2.501e6**2*w*.62197/(287.05*K*K)))},d=q-p,a=f(t,p);return t+d*f(t+a*d/2,p+d/2)} // adiabata wilgotna, krok od p do q
+function parseSonde(csv){const[h,...r]=csv.trim().split(/\r?\n/),H=h.split(",").map(x=>x.trim()),i=Object.fromEntries(Object.entries({at:"time",p:"pressure_hPa",z:"geopotential height_m",t:"temperature_C",td:"dew point temperature_C",wd:"wind direction_degree",ws:"wind speed_m/s"}).map(([k,n])=>[k,H.indexOf(n)]));
+ if(["at","p","z","t"].some(k=>i[k]<0))throw new Error("sondaż w innym formacie");const L=[];
+ for(const l of r){const c=l.split(","),n=k=>{const s=c[i[k]]?.trim();return s?+s:NaN},o={p:n("p"),z:n("z"),t:n("t"),td:n("td"),wd:n("wd"),ws:n("ws")},q=L[L.length-1];if(ok(o.p)&&ok(o.z)&&ok(o.t)&&(!q||o.p<q.p*.997&&o.z>q.z))L.push(o)} // co ok. 25 m wystarczy
+ if(L.length<20||L[L.length-1].p>500)throw new Error("sondaż niepełny");return{at:Date.parse(r[0].split(",")[i.at].trim().replace(" ","T")+"Z"),L}}
+// Balon startuje ok. 45 minut przed pełnym terminem 00 albo 12 UTC
+const sondeTerms=(t=Date.now())=>{const a=Math.floor((t-36e5/4)/432e5)*432e5;return[a,a-432e5,a-864e5]};
+async function loadSonde(force){let err;for(const t of sondeTerms()){const s=new Date(t).toISOString(),d=s.slice(0,10),h=s.slice(11,13);
+  for(let n=0;n<3;n++)try{return{term:t,...parseSonde(await(await pull("sondaz",PROXY?`${d}/${h}`:encodeURIComponent(`${d} ${h}:00:00`),force)).text())}}catch(e){err=e;if(e.status!==503)break;await new Promise(f=>setTimeout(f,3e3))}} // 503: serwer zajęty; 400: tego sondażu jeszcze nie ma
+ throw err}
+const PLV=[1000,975,950,925,900,850,800,700,600,500,400,300,250,200,150,100],PV={t:"temperature",h:"relative_humidity",ws:"wind_speed",wd:"wind_direction",z:"geopotential_height"},PS=["temperature_2m","dew_point_2m","surface_pressure","wind_speed_10m","wind_direction_10m"];
+function modelSonde(d,h){const H=d.hourly,g=k=>H[k]?.[h],ps=g("surface_pressure"),L=[];if(!ok(ps)||!ok(g("temperature_2m")))return null;
+ L.push({p:ps,z:d.elevation??0,t:g("temperature_2m"),td:g("dew_point_2m")??NaN,wd:g("wind_direction_10m")??NaN,ws:(g("wind_speed_10m")??NaN)/3.6});
+ for(const l of PLV){const v=k=>g(`${PV[k]}_${l}hPa`);if(l<ps-4&&ok(v("t"))&&ok(v("z"))&&v("z")>L[L.length-1].z)L.push({p:l,z:v("z"),t:v("t"),td:ok(v("h"))?Math.min(v("t"),dewPoint(v("t"),Math.max(1,v("h")))):NaN,wd:v("wd")??NaN,ws:(v("ws")??NaN)/3.6})}return L.length>8?L:null}
+async function loadModelSonde(force){let err;for(const[id,name]of SECM)try{const d=await json("prognoza",ask(CITY,{hourly:[...PS,...PLV.flatMap(l=>Object.values(PV).map(v=>`${v}_${l}hPa`))]},{start_date:today,end_date:addDays(today,DAYS-1),models:id}),force);if(d.hourly?.time?.[0]!==today+"T00:00"||!modelSonde(d,12))throw new Error("profil bez danych");return{name,d}}catch(e){err=e}throw err}
+function levelAt(L,p){if(p>L[0].p||p<L[L.length-1].p)return null;let i=0;while(i<L.length-2&&L[i+1].p>p)i++;const a=L[i],b=L[i+1],f=Math.log(a.p/p)/Math.log(a.p/b.p),m=k=>a[k]+(b[k]-a[k])*f;return{p,z:m("z"),t:m("t"),td:m("td")}}
+function soundingStats(L){const s=L[0],top=L[L.length-1].p,mix=o=>ok(o.td)?mixOf(vap(o.td),o.p):0,wind=z=>L.reduce((a,b)=>Math.abs(b.z-s.z-z)<Math.abs(a.z-s.z-z)?b:a);
+ let pw=0;for(let i=1;i<L.length;i++)pw+=(mix(L[i])+mix(L[i-1]))/2*(L[i-1].p-L[i].p)*100/9.81;
+ const zero=[];for(let i=1;i<L.length;i++){const a=L[i-1],b=L[i];if(a.t>0!==b.t>0)zero.push(a.z+(b.z-a.z)*a.t/(a.t-b.t))}
+ let inv=null,lo=s,hi=s;for(const o of L){if(o.z-s.z>3e3)break;if(o.t>hi.t)hi=o;else if(o.t<hi.t-.3||o.t<lo.t)lo=hi=o;if(hi.t-lo.t>=1&&(!inv||hi.t-lo.t>inv.dt))inv={lo:lo.z,hi:hi.z,dt:hi.t-lo.t}} // najsilniejszy wzrost temperatury z wysokością
+ // Cząstka powietrza wymieszana z dolnych 500 m, tak jak w zestawieniach Uniwersytetu Wyoming
+ let n=0,th=0,w=0;for(let p=s.p;p>top;p-=2){const o=levelAt(L,p);if(o.z-s.z>500)break;if(!ok(o.td))continue;n++;th+=thetaOf(o.t,p);w+=mix(o)}if(!n)return{pw,zero,inv,wind,path:[],lcl:null,cape:null};th/=n;w/=n;
+ const t0=dryT(th,s.p),K=t0+273.15,D=dewOfMix(w,s.p)+273.15,TL=1/(1/(D-56)+Math.log(K/D)/800)+56,pl=Math.min(s.p,s.p*(Math.min(TL,K)/K)**(1/KAP)),path=[[s.p,t0],[pl,dryT(th,pl)]],base=levelAt(L,pl);
+ let cape=0,t=dryT(th,pl),q=pl;for(let p=pl-5;p>top;p-=5){t=moistStep(t,q,p);const e=levelAt(L,p),b=virt(t,mixOf(vap(t),p))-virt(e.t,mix(e));if(b>0)cape+=287.05*b*Math.log(q/p);q=p;path.push([p,t])}
+ return{pw,zero,inv,wind,path,lcl:base&&{z:base.z-s.z,p:pl,t:dryT(th,pl)},cape}}
 
 /* ---------- teraz: stacje, pył, ostrzeżenia, najbliższe godziny ---------- */
 const utc=s=>s?Date.parse(s.replace(" ","T")+"Z"):NaN,fresh=(t,min)=>Date.now()-t<min*6e4,n_=v=>v==null||v===""?null:+v;
