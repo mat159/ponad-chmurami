@@ -85,6 +85,10 @@ Zakładka `wroclaw.html` korzysta z siedmiu modeli (ICON-D2, ICON-EU, UKMO, ARPE
 - **Powietrze, pyłki i radar:** prognoza CAMS na 4 dni i radar z ostatnich 2 godzin.
 - **Mapa synoptyczna:** najnowsza analiza DWD (fronty, ciśnienie, stacje), co 6 godzin. Kropka pokazuje wybrane miejsce. Plik ma prawie 5 MB, więc pobiera się dopiero po przewinięciu do mapy.
 - **Skew-T:** pomiar z balonu ze stacji Wrocław (dwa razy na dobę, do 100 km od stacji) albo profil z modelu ICON dla dowolnej godziny i miejsca (zapasowo GFS). Obok są wyliczone: izoterma 0°C, inwersja, podstawa chmur kłębiastych, CAPE, woda w słupie powietrza i wiatr. Cząstka unoszona to średnia z dolnych 500 m.
+- **Hodograf i indeksy burzowe:** z tego samego profilu co skew-T. Uskok wiatru, helikalność względem ruchu superkomórki według Bunkersa, CIN, lifted index, K i Total Totals.
+- **Wiązka prognoz:** 51 wariantów ECMWF na 14 dni: temperatura na 850 hPa i przy ziemi, opad w dobie i porywy. Strona podaje też, odkąd rozrzut na 850 hPa przekracza 5°.
+- **Przekrój czas–wysokość:** temperatura, wiatr i wilgotność od ziemi do 15 km na 7 dni, z modelu ICON (zapasowo GFS).
+- **Satelita:** podczerwień, barwy naturalne, mgła i masy powietrza z ostatnich 3 godzin oraz wyładowania z 5 minut. Obrazy przeglądarka pobiera wprost z EUMETSAT, każdy dopiero wtedy, gdy jest potrzebny. Działa tam, gdzie sięga satelita Meteosat.
 - **METAR i TAF:** meldunek i prognoza z lotniska Wrocław-Strachowice, w oryginale i po polsku. Dla innych miejsc najbliższe lotnisko do 100 km.
 - **Trafność modeli:** porównanie prognoz sprzed doby z pomiarami z ostatnich 30 dni.
 
@@ -120,4 +124,4 @@ Godzina „tu Słońce znika” wynika z modelu terenu do 200 km wokół miejsca
 
 Pogoda: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0; DWD, Met Office, Météo-France, NOAA, Environment Canada, ECMWF). Satelita: EUMETSAT. Szczyty i mapa: © autorzy OpenStreetMap (ODbL), OpenTopoMap (CC-BY-SA), Waymarked Trails. Teren: Tilezen/Mapzen. Opcjonalnie: Mapy.com, © Seznam.cz a.s. i inni.
 
-Zakładka Wrocław: pomiary i ostrzeżenia z IMGW-PIB (dane zostały przetworzone), pył z GIOŚ, jakość powietrza i pyłki z CAMS przez Open-Meteo, pomiary z przeszłości z [Meteostat](https://meteostat.net/), nazwy miejsc z GeoNames i OpenStreetMap (Nominatim), powiaty z GUGiK, METAR i TAF z [aviationweather.gov](https://aviationweather.gov/), mapa synoptyczna z [Deutscher Wetterdienst](https://www.dwd.de/), sondaże z [University of Wyoming](https://weather.uwyo.edu/upperair/sounding.shtml), radar z [RainViewer](https://www.rainviewer.com/) (do użytku osobistego i edukacyjnego).
+Zakładka Wrocław: pomiary i ostrzeżenia z IMGW-PIB (dane zostały przetworzone), pył z GIOŚ, jakość powietrza i pyłki z CAMS przez Open-Meteo, pomiary z przeszłości z [Meteostat](https://meteostat.net/), nazwy miejsc z GeoNames i OpenStreetMap (Nominatim), powiaty z GUGiK, METAR i TAF z [aviationweather.gov](https://aviationweather.gov/), mapa synoptyczna z [Deutscher Wetterdienst](https://www.dwd.de/), satelita i wyładowania z [EUMETSAT](https://view.eumetsat.int/), sondaże z [University of Wyoming](https://weather.uwyo.edu/upperair/sounding.shtml), radar z [RainViewer](https://www.rainviewer.com/) (do użytku osobistego i edukacyjnego).
