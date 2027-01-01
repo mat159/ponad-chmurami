@@ -14,7 +14,7 @@ server {
   server_tokens off;
   resolver ${NGINX_LOCAL_RESOLVERS} valid=300s ipv6=off;
   gzip on;
-  gzip_types application/javascript application/json text/css image/svg+xml;
+  gzip_types application/javascript application/json text/css text/csv image/svg+xml;
   gzip_proxied any;
 
   location / {
@@ -227,6 +227,43 @@ server {
     proxy_ssl_name $h;
     proxy_set_header Host $h;
     proxy_pass https://$h/api/data/taf?$args;
+  }
+  # Analiza synoptyczna DWD ma prawie 5 MB. Przeglądarka trzyma kopię i przed użyciem tylko pyta, czy jest nowsza.
+  location = /api/wro/mapa {
+    limit_except GET { deny all; }
+    set $h www.dwd.de;
+    proxy_pass https://$h/DWD/wetter/wv_spez/hobbymet/wetterkarten/bwk_bodendruck_na_ana.png;
+    proxy_ssl_server_name on;
+    proxy_ssl_name $h;
+    proxy_set_header Host $h;
+    proxy_set_header Cookie "";
+    proxy_set_header Referer "";
+    proxy_set_header Origin "";
+    proxy_cache forecast;
+    proxy_cache_key $uri;
+    proxy_cache_valid 200 10m;
+    proxy_cache_revalidate on;
+    proxy_cache_lock on;
+    proxy_cache_bypass $http_x_refresh;
+    proxy_cache_use_stale error timeout updating http_403 http_429 http_500 http_502 http_503 http_504;
+    proxy_ignore_headers Cache-Control Expires Set-Cookie Vary;
+    proxy_hide_header Set-Cookie;
+    proxy_hide_header Cache-Control;
+    proxy_hide_header Expires;
+    proxy_hide_header Access-Control-Allow-Origin;
+    proxy_read_timeout 40s;
+    add_header Cache-Control "no-cache" always;
+    add_header X-Cache $upstream_cache_status always;
+  }
+  # Radiosondaż z Wrocławia (stacja 12425), dwa razy na dobę. Odpowiedź 400 znaczy, że tego pomiaru jeszcze nie ma.
+  location ~ "^/api/wro/sondaz/(20[0-9]{2}-[01][0-9]-[0-3][0-9])/(00|12)$" {
+    include /etc/nginx/wspolne.conf;
+    proxy_cache_valid 200 1h;
+    proxy_cache_valid 400 5m;
+    set $h weather.uwyo.edu;
+    proxy_ssl_name $h;
+    proxy_set_header Host $h;
+    proxy_pass https://$h/wsgi/sounding?datetime=$1%20$2:00:00&id=12425&src=UNKNOWN&type=TEXT:CSV;
   }
   location = /api/wro/radar {
     include /etc/nginx/wspolne.conf;

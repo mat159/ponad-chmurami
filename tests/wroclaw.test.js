@@ -6,7 +6,7 @@ const root=f=>fs.readFileSync(path.join(__dirname,"..",f),"utf8"),plain=x=>JSON.
 function load(now,respond=()=>({}),hash=""){const T=Date.parse(now),urls=[];class FakeDate extends Date{constructor(...a){a.length?super(...a):super(T)}static now(){return T}}
  const ctx={console,Intl,setTimeout,clearTimeout,Date:FakeDate,location:{protocol:"http:",hash},URLSearchParams,Response,Blob,DecompressionStream,TextDecoder,Uint8Array,fetch:async u=>{urls.push(u);const a=respond(u);return a instanceof Response?a:new Response(JSON.stringify(a))}};
  vm.createContext(ctx);vm.runInContext([root("public/sky.js"),root("public/wro-normy.js"),root("public/wro-dane.js"),
-  "globalThis.X={zOfU,uOfZ,section,loadSection,layers,LV,wxText,skyText,visText,loadAirport,trendOf,TREND,fitRange,hourStep,ticks,tempScale,SRC,PLACE,HOME,isHome,NORMAL,TZ,readPlace,placeHash,km,pickSpots,nearStations,nearPressure,archiveStation,findPlaces,describePoint,loadDust,CITY,MK,MODELS,VARS,NORMY,SPOTS:HOMESPOTS,CLOUD,ACT0,COMMON0,today,off,doy,pull,parseForecast,parseHistory,learn,score,loadScore,blend,hourly,daily,verdict,rate,bestTime,sunChance,parseStation,mergeStations,parseSynop,parseWarnings,parseDust,parseNowcast,loadNow,pmClass,dewPoint}"].join("\n"),ctx);return{...ctx.X,urls}}
+  "globalThis.X={chartXY,chartTerm,loadChart,parseSonde,sondeTerms,loadSonde,modelSonde,loadModelSonde,soundingStats,levelAt,moistStep,PLV,hasSonde,zOfU,uOfZ,section,loadSection,layers,LV,wxText,skyText,visText,loadAirport,trendOf,TREND,fitRange,hourStep,ticks,tempScale,SRC,PLACE,HOME,isHome,NORMAL,TZ,readPlace,placeHash,km,pickSpots,nearStations,nearPressure,archiveStation,findPlaces,describePoint,loadDust,CITY,MK,MODELS,VARS,NORMY,SPOTS:HOMESPOTS,CLOUD,ACT0,COMMON0,today,off,doy,pull,parseForecast,parseHistory,learn,score,loadScore,blend,hourly,daily,verdict,rate,bestTime,sunChance,parseStation,mergeStations,parseSynop,parseWarnings,parseDust,parseNowcast,loadNow,pmClass,dewPoint}"].join("\n"),ctx);return{...ctx.X,urls}}
 const NOW="2027-01-01T19:00:00Z",x=load(NOW);
 const times=(a,n)=>Array.from({length:n},(_,i)=>new Date(Date.parse(a+"T00:00Z")+i*36e5).toISOString().slice(0,16));
 const model=(f={},n=192)=>Object.fromEntries(Object.keys(x.VARS).map(k=>[k,Array.from({length:n},(_,h)=>typeof f[k]==="function"?f[k](h):f[k]??0)]));
@@ -125,8 +125,30 @@ test("szansa na słońce poza miastem jest taka sama jak na mapie gór",()=>{
   for(const m in MODELS){const lv=MODELS[m].lv,low=[rnd()*100|0],mid=[rnd()*100|0],high=[rnd()*100|0],c=lv.map(()=>[rnd()<.4?0:rnd()*100|0]);n.m[m]={low,mid,high,c};M[m]={cloud_cover_low:low,cloud_cover_mid:mid,cloud_cover_high:high};lv.forEach((l,i)=>M[m][`cloud_cover_${l}hPa`]=c[i])}
   for(const l of MODELS.gfs.lv){const H=[Math.round(44330*(1-(l/1013)**.19))];n.H[l]=H;M.gfs[`geopotential_height_${l}hPa`]=H}
   near(x.sunChance(M,p,0),at([[n,1]],p.ele,0).sun,1e-5)}});
+/* ---------- mapa synoptyczna i skew-T ---------- */
+const HEAD="time,longitude,latitude,pressure_hPa,geopotential height_m,temperature_C,dew point temperature_C,ice point temperature_C,relative humidity_%,humidity wrt ice_%,mixing ratio_g/kg,wind direction_degree,wind speed_m/s";
+const sonde=(T,D=t=>t-5)=>{const r=[];for(let z=120;z<16000;z+=30){const p=1000*Math.exp(-z/7800),t=T(z);r.push(`2027-01-01 11:16:00, 16.9,51.1, ${p.toFixed(1)}, ${z}, ${t.toFixed(2)}, ${D(t,z).toFixed(2)}, 0, 50, 50, 1,225, 9.7`)}return[HEAD,...r].join("\n")};
+test("mapa: Wrocław leży tam, gdzie jego stacja na mapie DWD, a termin wynika z czasu publikacji",()=>{
+ const[a,b]=x.chartXY(51.11,17.03);near(a,3075,6);near(b,1700,6);const[c,d]=x.chartXY(50,10);near(c,2791,2);near(d,1790,4);assert.equal(x.chartXY(-34,151),null);assert.equal(x.chartXY(40.7,-110),null);
+ for(const[t,w]of[["2027-01-01T20:08:57Z","18"],["2027-01-02T00:59:51Z","00"],["2027-01-01T07:22:26Z","06"],["2027-01-01T14:36:58Z","12"]])assert.equal(new Date(x.chartTerm(Date.parse(t))).toISOString().slice(11,13),w)});
+test("sondaż: bierze ostatni gotowy termin, a gdy serwer jest zajęty, próbuje ponownie",async()=>{
+ const T=s=>plain(x.sondeTerms(Date.parse(s)).map(t=>new Date(t).toISOString().slice(0,13)));assert.deepEqual(T("2027-01-01T12:20:00Z"),["2027-01-01T12","2027-01-01T00","2026-12-31T12"]);assert.equal(T("2027-01-01T12:05:00Z")[0],"2027-01-01T00");
+ const a=load(NOW,u=>/01-01\/12/.test(u)?new Response("",{status:400}):new Response(sonde(z=>10-z/150))),r=await a.loadSonde();assert.equal(new Date(r.term).toISOString(),"2027-01-01T00:00:00.000Z");assert.equal(r.at,Date.parse("2027-01-01T11:16Z"));assert.deepEqual(a.urls.map(u=>u.slice(-13)),["2027-01-01/12","2027-01-01/00"]);
+ let n=0;const b=load(NOW,()=>n++?new Response(sonde(z=>10-z/150)):new Response("",{status:503}));assert.equal(new Date((await b.loadSonde()).term).toISOString(),"2027-01-01T12:00:00.000Z");
+ assert.throws(()=>x.parseSonde("<html>awaria"),/innym formacie/);assert.throws(()=>x.parseSonde(sonde(z=>5).split("\n").slice(0,40).join("\n")),/niepełny/)});
+test("profil: izoterma zero, inwersja, podstawa chmur i energia dla burz",()=>{
+ const S=(T,D)=>x.soundingStats(x.parseSonde(sonde(T,D)).L),a=S(z=>10-.0065*(z-120));near(a.zero[0],120+10/.0065,5);assert.equal(a.inv,null);near(a.lcl.z,840,60);assert.ok(a.cape<5);
+ const inv=S(z=>z<400?-4+(z-120)/70:-(z-400)*.0065);near(inv.inv.dt,4,.15);near(inv.inv.lo,120,1);near(inv.inv.hi,400,35);assert.equal(S(z=>-2-.0065*z).zero.length,0);
+ const hot=S(z=>z<11000?30-.0075*(z-120):-51.6,(t,z)=>z<1500?Math.min(t,20):t-8);assert.ok(hot.cape>1500&&hot.cape<6000,String(hot.cape));assert.ok(hot.pw>25&&hot.pw<60);
+ let t=20;for(let p=1000;p>500;p-=5)t=x.moistStep(t,p,p-5);near(t,-8.4,.4)});
+test("profil z modelu: poziomy pod ziemią odpadają, a sondaż jest tylko w pobliżu stacji",async()=>{
+ const H={time:times("2027-01-01",168)},c=v=>H.time.map(()=>v);Object.assign(H,{temperature_2m:c(2),dew_point_2m:c(0),surface_pressure:c(905),wind_speed_10m:c(36),wind_direction_10m:c(270)});
+ x.PLV.forEach((p,i)=>Object.assign(H,{[`temperature_${p}hPa`]:c(5-i*4),[`relative_humidity_${p}hPa`]:c(50),[`geopotential_height_${p}hPa`]:c(Math.round(44330*(1-(p/1013)**.19))),[`wind_speed_${p}hPa`]:c(72),[`wind_direction_${p}hPa`]:c(250)}));
+ const a=load(NOW,u=>({elevation:900,hourly:/gfs/.test(u)?H:{time:H.time}})),r=await a.loadModelSonde(),L=a.modelSonde(r.d,5);assert.equal(r.name,"GFS");assert.deepEqual(plain(L.slice(0,2).map(o=>o.p)),[905,900].slice(0,1).concat(L[1].p));assert.ok(L[1].p<901);assert.equal(L[0].ws,10);assert.equal(L[2].ws,20);assert.ok(L.every(o=>o.td<=o.t));
+ assert.equal(x.hasSonde,true);assert.equal(load(NOW,undefined,"#lat=49.23&lon=19.98").hasSonde,false);assert.equal(load(NOW,undefined,"#lat=50.9&lon=16.7").hasSonde,true)});
+
 test("każde źródło ma swój adres w nginx",()=>{
  const c=root("docker/default.conf.template"),L=[...c.matchAll(/location (=|~) "?(\S+?)"? \{/g)].map(m=>m[1]==="="?u=>u===m[2]:u=>new RegExp(m[2]).test(u)),has=u=>L.some(f=>f("/"+u));
- const tail={historia:["2027/12566"],stanowiska:["400"],pyl:["744"]};for(const k in x.SRC)for(const t of tail[k]||[""]){const u=x.SRC[k][0].split("?")[0]+t;assert.ok(has(u),u)}assert.ok(!has("api/wro/pyl/1/2"));assert.ok(!has("api/wro/historia/2027/99999"))});
+ const tail={historia:["2027/12566"],stanowiska:["400"],pyl:["744"],sondaz:["2027-01-01/12"]};for(const k in x.SRC)for(const t of tail[k]||[""]){const u=x.SRC[k][0].split("?")[0]+t;assert.ok(has(u),u)}assert.ok(!has("api/wro/pyl/1/2"));assert.ok(!has("api/wro/historia/2027/99999"));assert.ok(!has("api/wro/sondaz/2027-01-01/06"))});
 test("każdy element używany przez skrypt istnieje na stronie",()=>{
  const html=root("public/wroclaw.html"),ids=new Set([...html.matchAll(/ id="([^"]+)"/g)].map(m=>m[1])),used=[...root("public/wroclaw.js").matchAll(/\$\("([^"]+)"\)/g)].map(m=>m[1]);assert.ok(used.length>40);assert.deepEqual(used.filter(i=>!ids.has(i)),[]);assert.equal(ids.size,[...html.matchAll(/ id="/g)].length)});
