@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#17332c">
+<title>Wrocław – Ponad chmurami</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@600;700&family=Sofia+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="wroclaw.css">
+</head>
+<body class="wro">
+<header class="wtop">
+ <nav class="places" aria-label="Zakładki"><a href="./">Góry</a><a href="wroclaw.html" aria-current="page">Wrocław</a></nav>
+ <span id="wstamp" role="status"></span>
+ <button class="btn" id="wset"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h7M14 6h3M3 14h3M10 14h7M12 4v4M8 12v4"/></svg>Ustawienia</button>
+ <button class="btn" id="wref"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 2.8v3.4h-3.4"/></svg>Odśwież</button>
+</header>
+<main>
+ <div class="wplace"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17.5s5.500-5 5.500-9.200a5.500 5.500 0 0 0-11 0c0 4.200 5.500 9.200 5.500 9.200zM10 10.200a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg><b id="wname">Wrocław</b><span id="wele"></span><button class="btn" id="wpick">Zmień miejsce</button><a class="btn" id="whome" href="wroclaw.html" hidden>Wróć do Wrocławia</a></div>
+ <section class="wanswer">
+  <h1 id="whead">Pobieram prognozę</h1>
+  <p id="wsub"></p>
+  <p id="wgap" class="gap" role="status" hidden></p>
+  <div id="wwarn"></div>
+ </section>
+ <section aria-labelledby="wnowh"><h2 id="wnowh">Teraz</h2><dl id="wnow" class="tiles"></dl><p id="wnext"></p><p id="wsrc" hidden></p></section>
+ <div id="wdays" role="group" aria-label="Dzień"></div>
+ <div class="wcols">
+  <div>
+   <section aria-labelledby="wouth"><h2 id="wouth">Kiedy wyjść</h2><div id="wout"></div></section>
+   <section aria-labelledby="whoursh"><h2 id="whoursh">Godzina po godzinie</h2>
+    <label class="whour"><span id="whlab"></span><input type="range" id="whour" min="0" max="23" step="1"></label>
+    <div id="wcharts"></div>
+    <details id="wtab"><summary>Wszystkie liczby w tabeli</summary><div class="wscroll"><table id="wtable"></table></div></details>
+   </section>
+  </div>
+  <div>
+   <section aria-labelledby="wsumh"><h2 id="wsumh">Doba w liczbach</h2><dl id="wsum" class="rows"></dl></section>
+   <section id="wspots" aria-labelledby="wspoth"><h2 id="wspoth">Gdzie bliżej słońca</h2><p id="wspott"></p><div id="wspot"></div></section>
+   <section aria-labelledby="wairh"><h2 id="wairh">Powietrze i pyłki</h2><div id="wair"></div></section>
+   <section aria-labelledby="wradh"><h2 id="wradh">Radar opadów</h2><div id="wmap"></div>
+    <div class="wplay"><button class="btn" id="wplay" aria-label="Odtwórz radar"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4l10 6-10 6z"/></svg></button><input type="range" id="wframe" min="0" max="0" aria-label="Czas obrazu radarowego"><output id="wtime"></output></div><p id="wradt"></p></section>
+  </div>
+ </div>
+ <section aria-labelledby="wscoreh"><h2 id="wscoreh">Który model tu trafia</h2><p id="wscoret"></p><div id="wscore"></div></section>
+ <footer>Prognoza i jakość powietrza: <a href="https://open-meteo.com/">Open-Meteo</a> (DWD, Met Office, Météo-France, NOAA, Environment Canada, ECMWF, CAMS). Źródłem pochodzenia danych pomiarowych i ostrzeżeń jest Instytut Meteorologii i Gospodarki Wodnej – Państwowy Instytut Badawczy; dane zostały przetworzone. Pył: GIOŚ. Pomiary z przeszłości: <a href="https://meteostat.net/">Meteostat</a>. Radar: <a href="https://www.rainviewer.com/">RainViewer</a>. Nazwy miejsc: GeoNames i <a href="https://www.openstreetmap.org/copyright">© autorzy OpenStreetMap</a>. Granice powiatów: GUGiK.</footer>
+</main>
+<dialog id="wdlg" aria-labelledby="wdlgt"><form id="wform" method="dialog">
+ <h2 id="wdlgt">Ustawienia</h2>
+ <p>Limity w części „Kiedy wyjść”. Zapisują się w tej przeglądarce.</p>
+ <table id="wlim"></table>
+ <p class="gap" id="werr" role="alert" hidden></p>
+ <div class="row acts"><button type="button" class="btn" id="wreset">Przywróć domyślne</button><button type="button" class="btn" id="wcancel">Anuluj</button><button class="btn main">Zapisz</button></div>
+</form></dialog>
+<dialog id="wloc" aria-labelledby="wloct">
+ <div class="mhead"><h2 id="wloct">Zmień miejsce</h2><button class="x" id="wlocx" aria-label="Zamknij wybór miejsca">×</button></div>
+ <p>Wybór jest doraźny: następnym razem zakładka znowu otworzy Wrocław.</p>
+ <form id="wfind" role="search"><label for="wq">Nazwa miejscowości</label><input type="search" id="wq" autocomplete="off" placeholder="np. Karpacz" aria-describedby="wqs"></form>
+ <p id="wqs" role="status"></p><ul id="wres"></ul>
+ <p class="lab">Albo kliknij miejsce na mapie</p>
+ <div id="wlmap"></div>
+ <div class="row acts"><span id="wsel" role="status">Nic nie zaznaczono.</span><button class="btn main" id="wgo" hidden>Pokaż pogodę</button></div>
+</dialog>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
+<script src="sky.js"></script>
+<script src="wro-normy.js"></script>
+<script src="wro-dane.js"></script>
+<script src="wroclaw.js" defer></script>
+</body>
+</html>

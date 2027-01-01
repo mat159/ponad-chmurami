@@ -13,6 +13,7 @@ Mapa, która pokazuje, gdzie w górach szczyty wystają ponad chmury i jest szan
 - **Wschody i zachody:** godziny, moment zniknięcia Słońca za górami w wybranym miejscu i szansa na kolorowe niebo.
 - **Panorama:** przycisk na mapie pokazuje ten sam obszar i godzinę z boku: granie, chmury z prognozy i szczyty na skali wysokości. Można patrzeć na południe albo na północ, przesuwać widok i klikać grań.
 - **Trasa GPX:** eksport z mapy.com pokazany według godziny dojścia do każdego odcinka. Plik nie opuszcza przeglądarki.
+- **Wrocław:** osobna zakładka z pogodą w mieście, opisana [niżej](#wrocław).
 
 ## Uruchomienie
 
@@ -72,6 +73,35 @@ To oszacowanie, a nie sprawdzone statystycznie prawdopodobieństwo. Granica chmu
 
 Ocena nie obejmuje burz, porywów, lawin ani stanu szlaków. Komunikaty lawinowe: [TOPR](https://lawiny.topr.pl/), [GOPR](https://lawiny.gopr.pl/), [Słowacja](https://www.laviny.sk/).
 
+## Wrocław
+
+Zakładka `wroclaw.html` korzysta z siedmiu modeli (ICON-D2, ICON-EU, UKMO, ARPEGE, GFS, GEM, ECMWF) i sięga 7 dni.
+
+- **Teraz:** pomiary IMGW z Wrocławia i pył z dwóch stacji GIOŚ. Gdy pomiaru brakuje albo jest stary, widać wartość z prognozy i podpis „z prognozy”. Zachmurzenie zawsze pochodzi z prognozy.
+- **Kiedy wyjść:** rower, bieganie i spacer według limitów porywów, odczuwalnej, opadów i pyłu. Limity zmienia się w **Ustawieniach**.
+- **Godzina po godzinie:** temperatura, odczuwalna, punkt rosy, wilgotność, opady, szansa opadów, zachmurzenie na trzech piętrach, słońce, wiatr, porywy, ciśnienie, widzialność i UV. Pod wykresami jest tabela z kompletem liczb. Widzialność podają tylko UKMO i GFS, a UV tylko GFS.
+- **Gdzie bliżej słońca:** szansa na słońce we Wrocławiu, na Ślęży, Wielkiej Sowie i Śnieżce, liczona jak na mapie gór. Strona pyta o dokładne miejsce, a mapa uśrednia cztery punkty siatki, więc wyniki mogą się trochę różnić.
+- **Powietrze, pyłki i radar:** prognoza CAMS na 4 dni i radar z ostatnich 2 godzin.
+- **Trafność modeli:** porównanie prognoz sprzed doby z pomiarami z ostatnich 30 dni.
+
+### Inne miejsce
+
+**Zmień miejsce** pokazuje tę samą zakładkę dla innego punktu, wybranego po nazwie albo kliknięciem na mapie. Wybór jest doraźny: miejsce siedzi w adresie strony (po znaku `#`), więc można je odświeżyć, zapisać w zakładkach i wysłać, a zakładka **Wrocław** zawsze wraca do Wrocławia.
+
+- Pomiary pochodzą z najbliższej stacji IMGW do 30 km, a trafność modeli z najbliższej stacji z archiwum do 50 km, w obu przypadkach o wysokości różnej najwyżej o 150 m. Gdy takiej nie ma, zostaje sama prognoza bez poprawek.
+- Ostrzeżenia dotyczą powiatu, w którym leży miejsce. Poza Polską nie ma ostrzeżeń ani pomiarów.
+- Norma temperatury jest tylko dla Wrocławia i okolic.
+- Porównanie ze szczytami działa do 120 km od gór Polski, Czech i Słowacji.
+- Poza Europą zostają cztery modele globalne. Godziny są podane według czasu na miejscu.
+
+Szukana nazwa trafia do Open-Meteo, a współrzędne klikniętego punktu także do OpenStreetMap (Nominatim) i GUGiK.
+
+### Skąd się biorą liczby
+
+Temperatura, wilgotność i średni wiatr to średnia ważona po odjęciu typowego błędu każdego modelu o danej porze doby. Poprawki liczą się na nowo z ostatnich 30 dni. Na danych od lipca do grudnia 2026 zmniejszyły błąd o ok. 4% dla temperatury, 5% dla wilgotności i 9% dla wiatru, więc to korekta, a nie przełom. Opady, porywy i chmury to zwykła średnia modeli. Pomiary są z lotniska Strachowice, więc w centrum bywa cieplej i słabiej wieje.
+
+Normy temperatury (1991–2020) są w `public/wro-normy.js`. Przelicza je `node narzedzia/normy.mjs`.
+
 ## Śnieg
 
 Pokrywę podają ICON-EU, GFS, GEM i ECMWF, a świeży opad wszystkie sześć modeli. Liczby dotyczą pól siatki 7–25 km i potrafią się różnić o kilkadziesiąt centymetrów, dlatego aplikacja pokazuje zakres i każdy model osobno, a nie średnią. Śnieg nie wpływa na ocenę ogólną. Dane są pobierane dopiero po wybraniu miejsca.
@@ -85,3 +115,5 @@ Godzina „tu Słońce znika” wynika z modelu terenu do 200 km wokół miejsca
 ## Źródła
 
 Pogoda: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0; DWD, Met Office, Météo-France, NOAA, Environment Canada, ECMWF). Satelita: EUMETSAT. Szczyty i mapa: © autorzy OpenStreetMap (ODbL), OpenTopoMap (CC-BY-SA), Waymarked Trails. Teren: Tilezen/Mapzen. Opcjonalnie: Mapy.com, © Seznam.cz a.s. i inni.
+
+Zakładka Wrocław: pomiary i ostrzeżenia z IMGW-PIB (dane zostały przetworzone), pył z GIOŚ, jakość powietrza i pyłki z CAMS przez Open-Meteo, pomiary z przeszłości z [Meteostat](https://meteostat.net/), nazwy miejsc z GeoNames i OpenStreetMap (Nominatim), powiaty z GUGiK, radar z [RainViewer](https://www.rainviewer.com/) (do użytku osobistego i edukacyjnego).

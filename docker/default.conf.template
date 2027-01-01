@@ -6,6 +6,7 @@ proxy_cache_path /var/cache/ponad-chmurami/teren levels=1:2 keys_zone=teren:10m 
 map "${OPEN_METEO_API_KEY}" $om_host { "" api.open-meteo.com; default customer-api.open-meteo.com; }
 map "${OPEN_METEO_API_KEY}" $om_key { "" ""; default "&apikey=${OPEN_METEO_API_KEY}"; }
 map "${OPEN_METEO_API_KEY}" $om_has { "" false; default true; }
+map "${OPEN_METEO_API_KEY}" $om_pre { "" ""; default "customer-"; }
 
 server {
   listen 8080;
@@ -91,5 +92,131 @@ server {
     proxy_cache_lock on;
     proxy_cache_use_stale error timeout updating http_429 http_500 http_502 http_503 http_504;
     proxy_ignore_headers Cache-Control Expires;
+  }
+
+  # ---------- zakładka Wrocław ----------
+  location = /api/wro/teraz {
+    include /etc/nginx/wspolne.conf;
+    proxy_cache_valid 200 10m;
+    proxy_ssl_name $om_host;
+    proxy_set_header Host $om_host;
+    proxy_pass https://$om_host/v1/forecast?$args$om_key;
+  }
+  location = /api/wro/powietrze {
+    include /etc/nginx/wspolne.conf;
+    proxy_cache_valid 200 1h;
+    set $h "${om_pre}air-quality-api.open-meteo.com";
+    proxy_ssl_name $h;
+    proxy_set_header Host $h;
+    proxy_pass https://$h/v1/air-quality?$args$om_key;
+  }
+  # Prognozy sprzed doby: do porównania z pomiarami wystarczy pobrać je kilka razy dziennie.
+  location = /api/wro/przeszle {
+    include /etc/nginx/wspolne.conf;
+    proxy_cache_valid 200 6h;
+    set $h "${om_pre}previous-runs-api.open-meteo.com";
+    proxy_ssl_name $h;
+    proxy_set_header Host $h;
+    proxy_pass https://$h/v1/forecast?$args$om_key;
+  }
+  location ~ "^/api/wro/historia/(20[0-9]{2})/(12[0-9]{3})$" {
+    include /etc/nginx/wspolne.conf;
+    proxy_cache_valid 200 3h;
+    proxy_cache_valid 404 1h;
+    set $h data.meteostat.net;
+    proxy_ssl_name $h;
+    proxy_set_header Host $h;
+    proxy_pass https://$h/hourly/$1/$2.csv.gz;
+  }
+  location = /api/wro/stacje {
+    include /etc/nginx/wspolne.conf;
+    proxy_cache_valid 200 5m;
+    set $h danepubliczne.imgw.pl;
+    proxy_ssl_name $h;
+    proxy_set_header Host $h;
+    proxy_pass https://$h/api/data/meteo;
+  }
+  location = /api/wro/synop {
+    include /etc/nginx/wspolne.conf;
+    proxy_cache_valid 200 10m;
+    set $h danepubliczne.imgw.pl;
+    proxy_ssl_name $h;
+    proxy_set_header Host $h;
+    proxy_pass https://$h/api/data/synop;
+  }
+  location = /api/wro/ostrzezenia {
+    include /etc/nginx/wspolne.conf;
+    proxy_cache_valid 200 5m;
+    set $h danepubliczne.imgw.pl;
+    proxy_ssl_name $h;
+    proxy_set_header Host $h;
+    proxy_pass https://$h/api/data/warningsmeteo;
+  }
+  location = /api/wro/gios {
+    include /etc/nginx/wspolne.conf;
+    proxy_cache_valid 200 24h;
+    set $h api.gios.gov.pl;
+    proxy_ssl_name $h;
+    proxy_set_header Host $h;
+    proxy_pass https://$h/pjp-api/v1/rest/station/findAll?size=500;
+  }
+  location ~ "^/api/wro/stanowiska/([0-9]{1,6})$" {
+    include /etc/nginx/wspolne.conf;
+    proxy_cache_valid 200 24h;
+    set $h api.gios.gov.pl;
+    proxy_ssl_name $h;
+    proxy_set_header Host $h;
+    proxy_pass https://$h/pjp-api/v1/rest/station/sensors/$1;
+  }
+  location ~ "^/api/wro/pyl/([0-9]{1,6})$" {
+    include /etc/nginx/wspolne.conf;
+    proxy_cache_valid 200 10m;
+    set $h api.gios.gov.pl;
+    proxy_ssl_name $h;
+    proxy_set_header Host $h;
+    proxy_pass https://$h/pjp-api/v1/rest/data/getData/$1;
+  }
+  # Powiat decyduje o tym, które ostrzeżenia IMGW dotyczą wybranego miejsca.
+  location = /api/wro/powiat {
+    include /etc/nginx/wspolne.conf;
+    proxy_cache_valid 200 24h;
+    set $h uldk.gugik.gov.pl;
+    proxy_ssl_name $h;
+    proxy_set_header Host $h;
+    proxy_pass https://$h/?request=GetCountyByXY&result=teryt,county,voivodeship&xy=$arg_xy;
+  }
+  location = /api/wro/szukaj {
+    include /etc/nginx/wspolne.conf;
+    proxy_cache_valid 200 24h;
+    set $h geocoding-api.open-meteo.com;
+    proxy_ssl_name $h;
+    proxy_set_header Host $h;
+    proxy_pass https://$h/v1/search?$args;
+  }
+  location = /api/wro/wysokosc {
+    include /etc/nginx/wspolne.conf;
+    proxy_cache_valid 200 24h;
+    set $h api.open-meteo.com;
+    proxy_ssl_name $h;
+    proxy_set_header Host $h;
+    proxy_pass https://$h/v1/elevation?$args;
+  }
+  # Nominatim wymaga, żeby program się przedstawił. Zapytanie idzie tylko po kliknięciu mapy.
+  location = /api/wro/nazwa {
+    include /etc/nginx/wspolne.conf;
+    proxy_cache_valid 200 24h;
+    proxy_set_header User-Agent "ponad-chmurami";
+    set $h nominatim.openstreetmap.org;
+    proxy_ssl_name $h;
+    proxy_set_header Host $h;
+    proxy_pass https://$h/reverse?$args;
+  }
+  location = /api/wro/radar {
+    include /etc/nginx/wspolne.conf;
+    proxy_cache_valid 200 2m;
+    set $h api.rainviewer.com;
+    proxy_ssl_name $h;
+    proxy_set_header Host $h;
+    proxy_pass https://$h/public/weather-maps.json;
   }
 }

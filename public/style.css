@@ -255,3 +255,8 @@ dialog h2{font:700 25px/1.1 var(--cond)}dialog h3{font-size:15px;font-weight:600
  #days button{padding:5px 5px 6px}#days .date{overflow:visible}
 }
 @media(prefers-reduced-motion:reduce){.btn,select,#jumps button,#days button,#layers button,#hours button{transition:none}}
+
+/* zakładki Góry i Wrocław */
+.places{display:flex;gap:20px;margin:-4px 0 12px}
+.places a{color:var(--moss);font-weight:600;text-decoration:none;padding:5px 0 4px;border-bottom:3px solid transparent}
+.places a:hover{color:var(--fir)}.places a[aria-current]{color:var(--fir);border-color:var(--fir)}
